@@ -68,6 +68,51 @@ test.describe("local-only boards (no account, frontend-only)", () => {
   })
 
 
+  test("keeps local board chrome separate and interactive at supported widths", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 900 })
+    await page.goto("/local")
+    await createLocalBoard(page)
+
+    for (const width of [360, 430, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+
+      const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" })
+      const title = breadcrumb.getByText("Untitled board")
+      const toolbar = page.getByRole("toolbar", { name: "Board toolbar" })
+      const deviceBadge = page.getByText("On device", { exact: true })
+      const moreActions = page.getByRole("button", { name: "More actions" })
+
+      await expect(title).toBeVisible()
+      await expect(toolbar).toBeVisible()
+      await expect(deviceBadge).toBeVisible()
+      await expect(moreActions).toBeVisible()
+
+      const titleBox = await title.boundingBox()
+      const toolbarBox = await toolbar.boundingBox()
+      const badgeBox = await deviceBadge.boundingBox()
+      expect(titleBox).not.toBeNull()
+      expect(toolbarBox).not.toBeNull()
+      expect(badgeBox).not.toBeNull()
+      expect(
+        titleBox!.x < toolbarBox!.x + toolbarBox!.width &&
+          titleBox!.x + titleBox!.width > toolbarBox!.x &&
+          titleBox!.y < toolbarBox!.y + toolbarBox!.height &&
+          titleBox!.y + titleBox!.height > toolbarBox!.y,
+      ).toBe(false)
+      expect(
+        badgeBox!.x < toolbarBox!.x + toolbarBox!.width &&
+          badgeBox!.x + badgeBox!.width > toolbarBox!.x &&
+          badgeBox!.y < toolbarBox!.y + toolbarBox!.height &&
+          badgeBox!.y + badgeBox!.height > toolbarBox!.y,
+      ).toBe(false)
+
+      await moreActions.click()
+      await expect(page.getByRole("menu")).toBeVisible()
+      await page.keyboard.press("Escape")
+    }
+  })
+
+
   test("a local session never calls the board/chat backend", async ({ page }) => {
     const backendHits: string[] = []
     page.on("request", (req) => {
