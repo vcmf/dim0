@@ -16,6 +16,7 @@ RUN npm ci
 # origins) is the load-bearing security primitive — see
 # mini-app-archi.md §5.
 COPY webui/ ./
+COPY integrations/patchboard/packages/jazz-schema/canvas-layout-core.ts /integrations/patchboard/packages/jazz-schema/canvas-layout-core.ts
 RUN npm run build
 RUN npm run build:mini-app
 

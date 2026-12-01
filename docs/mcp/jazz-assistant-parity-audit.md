@@ -19,10 +19,11 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | write_note | Typed ordinary Markdown note creation with title, body, position and existing folder target | write_note (shared semantic operation); create_canvas_entity (raw) remains | Executable/media/slide authoring and layout remain; typed ordinary note creation implemented |
 | edit_note | Versioned title or ordinary Markdown body patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Body/title parity proven; typed source and style editing remain |
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
-| link_notes | Pending | create_canvas_entity (raw link) | Validate both endpoints, board and layer; return connector ID |
-| arrange_notes | Pending | Individual raw updates | Share layout, preview bounds, handle concurrent moves and partial failure |
+| link_notes | Shared typed link creation | link_notes (shared); raw create remains | Exact connection ID and version; same-board/layer endpoints enforced |
+| arrange_notes | Shared versioned selection layout with preview | arrange_notes (shared) | Committed sizes, conservative captions; no unselected-obstacle avoidance |
+| group_canvas_entities | Shared atomic group/ungroup | group_canvas_entities (shared) | Membership and revision parity; preserves other fields |
 | navigate | Shared root/folder/up inspection and per-turn working folder | Same committed child/breadcrumb result, explicit current_folder for up | Cross-turn history/context restoration remains |
-| create_folder | Typed folder creation with native defaults and existing limits | Same create_folder command; raw creation also validates parent/depth/cap | Reparent, subtree lifecycle and generic update/delete integrity remain |
+| create_folder | Typed folder creation with native defaults and existing limits | Same create_folder command; raw creation also validates parent/depth/cap | Atomic reparent and nonempty-delete guard implemented; recursive subtree delete excluded from MVP |
 | search_notes | Shared search in third PR | search_notes added in third PR; baseline had bounded list only | Verified cross-folder snippets, revisions and continuation; snapshot consistency during concurrent changes remains open |
 | save_memory | Pending | None | Decide personal vs explicitly shared board memory; authorize creation |
 | update_memory | Pending | None | Same boundary, expected revision |
@@ -48,8 +49,11 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | create_canvas_entity | Typed ordinary note subset via write_note | Raw payload remains external-only; links and artifact types need semantic authoring |
 | write_note | Shared ordinary Markdown creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
 | create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
-| update_canvas_entity | Pending | Full replacement with expected version |
+| update_canvas_entity | Typed semantic mutations only | Raw replacement remains MCP-only; parent changes require move; folder identity and link integrity guarded |
 | patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
+| link_notes | Shared typed connection | Same-board/layer endpoint checks |
+| group_canvas_entities | Shared versioned group/ungroup | Same-layer selection, receipt replay |
+| arrange_notes | Shared versioned layout/preview | Shared Dagre and mind-map math, bounded selection, receipt replay |
 | move_canvas_entities | Shared typed batch reparent; native and MCP readback in both directions | Versioned entities, explicit parent, stable request receipt, same board and incident link consistency |
 | delete_canvas_entity | Shared native/MCP versioned delete; native confirmation | FOLDER_NOT_EMPTY; move children first |
 | get_applet_state, update_applet_state | Implemented in the second increment. Native write, external read and stale external write tested | Versioned applet state is independent of canvas source |
@@ -120,3 +124,7 @@ Generic replacement cannot alter a parent or convert a folder to/from another no
 ### Tenth increment: typed group and ungroup (#52/#57)
 
 `group_canvas_entities` changes the existing `style.groupIds` arrays for an explicit, same-layer selection of up to 100 versioned nodes or links. Group mode requires at least two targets; ungroup removes only the named membership and preserves every other group, position, content and runtime state. No new group record or folder move is implied. Actor-scoped batch receipts replay identical commands, and protected MCP leases reconcile against the committed receipt. Reparent now rejects splitting an affected group across layers; move the whole group or ungroup first. The paired fixture groups two existing links through native chat, replays via MCP, ungroups through MCP and reads back from chat and an independent Viewer.
+
+### Eleventh increment: bounded shared layout (#52/#57)
+
+`arrange_notes` takes 2–60 explicit node IDs and versions in one folder, a direction (auto, LR, RL, TB or BT), and a stable request ID. Preview computes positions/bounds without mutation. Commit recomputes under the existing serializable batch, verifies all versions, changes only positions and versions of moved nodes, and atomically records the receipt. Replay recovers the original committed result; stale versions fail. The native local Dagre/mind-map geometry code was extracted into a pure shared module, preserving automatic bidirectional tree layout and cluster centering. Both clients use the same Jazz command. The service uses committed sizes/rotation and a conservative 68px caption reserve for captioned note types; it does not measure live DOM, move unselected obstacles, or mutate camera/selection. Layout may need another pass after content grows. Existing 500-entity snapshot limit applies.

@@ -269,13 +269,13 @@ try {
     finally{db.close();}
   };
   const B=await make(b);
-  const appletId=randomUUID(),linkId=randomUUID(),base={board_id:boardB},style={type:"applet"};
+  const appletId=randomUUID(),linkId=randomUUID(),typedNoteId=randomUUID(),folderId=randomUUID(),base={board_id:boardB},style={type:"applet"};
   const coverage=[];
   try{
     for(const [name,args] of [
       ["create_note",{...base,text:"Independent B receipt",request_id:randomUUID()}],
-      ["write_note",{...base,id:randomUUID(),title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
-      ["create_folder",{...base,id:randomUUID(),title:"Folder lease fixture",x:0,y:0}],
+      ["write_note",{...base,id:typedNoteId,title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
+      ["create_folder",{...base,id:folderId,title:"Folder lease fixture",x:0,y:0}],
       ["create_canvas_entity",{...base,kind:"node",payload:payload(boardB,appletId,1,"one",style)}],
       ["link_notes",{...base,id:linkId,source_id:appletId,target_id:appletId}],
       ["group_canvas_entities",{...base,entities:[{entity_id:appletId,expected_version:1}],mode:"ungroup",group_id:randomUUID(),request_id:randomUUID()}],
@@ -285,6 +285,7 @@ try {
       ["patch_canvas_entity",{...base,entity_id:appletId,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"three"}}],
       ["update_applet_state",{...base,note_id:appletId,expected_version:0,value:{count:1}}],
       ["delete_canvas_entity",{...base,entity_id:appletId,expected_version:3}],
+      ["arrange_notes",{...base,entities:[{entity_id:typedNoteId,expected_version:1},{entity_id:folderId,expected_version:1}],request_id:randomUUID()}],
     ]){
       const previous=leaseEvents(grantB.id).length;
       await call(B,name,args);

@@ -319,6 +319,7 @@ export default defineConfig({
     },
   },
   server: {
+    fs: { allow: [path.resolve(__dirname), path.resolve(__dirname, "../integrations/patchboard/packages/jazz-schema")] },
     allowedHosts,
     host: "0.0.0.0",
     port: Number(process.env.APP_PORT) || 5173,

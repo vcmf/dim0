@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -69,6 +69,18 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name: "arrange_notes",
+      description: "Arrange 2-60 selected versioned nodes in one folder. Shared Dagre/mind-map layout. Preview bounds without writing; commit with a stable request_id and current versions. Direction auto, LR, RL, TB or BT.",
+      parameters: z.object({ entities: z.array(z.object({ entity_id: entityId,
+        expected_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER - 1) }).strict()).min(2).max(60),
+        direction: z.enum(["auto","LR","RL","TB","BT"]).default("auto"),
+        preview: z.boolean().default(false), request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
+      run: async input => {
+        checkScope()
+        return arrangeJazzNotes(boardId, input)
+      },
+    }),
     defineTool({
       name: "group_canvas_entities",
       description: "Atomically group or ungroup selected versioned nodes and links in one folder. Supply a stable group ID, mode group (at least two targets) or ungroup, and a request_id. Preserves other memberships and geometry.",

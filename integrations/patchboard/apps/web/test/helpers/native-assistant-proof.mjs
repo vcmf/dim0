@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -379,6 +379,62 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(groupRead.status,200)
   assert.deepEqual(groupRead.body,ungrouped)
   console.log("NATIVE_GROUP_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
+  const layoutNodes=[]
+  for(const [title,note_type] of [["Layout A","sheet"],["Layout B","rectangle"],["Layout C","ellipse"]]){
+    const entity_id=randomUUID()
+    await call("write_note",{id:entity_id,title,note_type,markdown:title,x:900,y:900,parent_id:null})
+    layoutNodes.push(await call("get_canvas_entity",{entity_id}))
+  }
+  const layoutLinkId=randomUUID()
+  await call("link_notes",{id:layoutLinkId,source_id:layoutNodes[0].id,target_id:layoutNodes[1].id})
+  const layoutLink=await call("get_canvas_entity",{entity_id:layoutLinkId})
+  const layoutInput={entities:layoutNodes.map(e=>({entity_id:e.id,expected_version:e.version})),direction:"LR",request_id:randomUUID()}
+  const layoutPreview=await call("arrange_notes",{...layoutInput,preview:true})
+  assert.equal(layoutPreview.preview,true)
+  for(const node of layoutNodes)assert.deepEqual(await call("get_canvas_entity",{entity_id:node.id}),node)
+  let layoutTurn=0,layoutReverse
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(layoutTurn++===0){
+      delta={tool_calls:[{index:0,id:"layout-1",type:"function",function:{name:"arrange_notes",arguments:JSON.stringify(layoutInput)}}]}
+    }else if(layoutTurn===2){
+      const receipt=JSON.parse(model.messages.at(-1).content)
+      assert.equal(receipt.preview,false)
+      assert.equal(receipt.replayed,false)
+      assert.deepEqual(receipt.bounds,layoutPreview.bounds)
+      for(const node of layoutNodes){
+        const result=receipt.entities.find(e=>e.id===node.id),projected=layoutPreview.entities.find(e=>e.id===node.id)
+        assert.deepEqual(result.position,projected.position)
+        const actual=await call("get_canvas_entity",{entity_id:node.id})
+        assert.equal(actual.version,result.version)
+        assert.deepEqual(actual.payload,{...node.payload,version:result.version,properties:{...node.payload.properties,nodePosition:{...node.payload.properties.nodePosition,position:result.position}}})
+      }
+      assert.deepEqual(await call("arrange_notes",layoutInput),{...receipt,replayed:true})
+      const stale=await client.callTool({name:"arrange_notes",arguments:{board_id:board,...layoutInput,request_id:randomUUID()}})
+      assert.equal(stale.isError,true)
+      assert.match(stale.content[0].text,/VERSION_CONFLICT/)
+      await call("arrange_notes",{entities:receipt.entities.map(e=>({entity_id:e.id,expected_version:e.version})),direction:"TB",request_id:randomUUID()})
+      layoutReverse=await call("get_canvas_entity",{entity_id:layoutNodes[0].id})
+      assert.deepEqual(await call("get_canvas_entity",{entity_id:layoutLinkId}),layoutLink)
+      delta={tool_calls:[{index:0,id:"layout-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:layoutNodes[0].id})}}]}
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),layoutReverse)
+      delta={content:"Layout parity complete."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Arrange the three layout notes")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Layout parity complete.",{timeout:30000})
+  assert.equal(layoutTurn,3)
+  await viewer.page.reload()
+  const layoutRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+layoutNodes[0].id)
+  assert.equal(layoutRead.status,200)
+  assert.deepEqual(layoutRead.body,layoutReverse)
+  console.log("NATIVE_LAYOUT_PARITY_PASS",JSON.stringify({previewNoWrite:true,exactPositions:true,replayed:true,staleDenied:true,viewerReload:true,linkUnchanged:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)

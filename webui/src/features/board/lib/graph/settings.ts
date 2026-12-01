@@ -1,4 +1,5 @@
 import { Position } from "@xyflow/react"
+import { DEFAULT_LAYOUT_SPACING } from "../../../../../../integrations/patchboard/packages/jazz-schema/canvas-layout-core"
 import type { LinkEdge, NoteNode } from "../../types/flow"
 
 /**
@@ -19,7 +20,7 @@ export type LayoutAlgorithmOptions = {
 // Default layout options for graph algorithms.
 export const defaultLayoutOptions: LayoutAlgorithmOptions = {
   direction: 'LR',
-  spacing: [75, 150],
+  spacing: DEFAULT_LAYOUT_SPACING,
 }
 
 
