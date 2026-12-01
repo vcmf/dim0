@@ -226,3 +226,11 @@ export function groupJazzCanvasEntities(boardId: string, input: {
 }) {
   return jsonRequest("group entities", "/group", { method: "POST", data: { board_id: boardId, ...input } })
 }
+
+/** Preview or commit the shared versioned board layout. */
+export function arrangeJazzNotes(boardId: string, input: {
+  entities: { entity_id: string; expected_version: number }[];
+  direction?: "auto" | "LR" | "RL" | "TB" | "BT"; request_id: string; preview?: boolean;
+}) {
+  return jsonRequest("arrange notes", "/arrange", { method: "POST", data: { board_id: boardId, ...input } })
+}

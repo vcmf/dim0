@@ -1,3 +1,4 @@
+import { arrangeCanvasNotes, arrangeNotesInput } from "./canvas-layout.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
@@ -607,6 +608,10 @@ export async function privateBoardRequest(
     if (pathname === "/patchboard-private/api/canvas/move" && request.method === "POST") {
       const { board_id, ...input } = moveCanvasInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32_768));
       return json(await moveCanvasEntities(db, board_id, accountId, input));
+    }
+    if (pathname === "/patchboard-private/api/canvas/arrange" && request.method === "POST") {
+      const { board_id, ...input } = arrangeNotesInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32768));
+      return json(await arrangeCanvasNotes(db, board_id, accountId, input));
     }
     if (pathname === "/patchboard-private/api/canvas/group" && request.method === "POST") {
       const { board_id, ...input } = groupCanvasInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32768));

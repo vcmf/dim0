@@ -64,6 +64,18 @@ in one folder; ungroup selected members without altering other memberships.
 Grouping changes style.groupIds, not coordinates or folder hierarchy.
 Move an entire group together or ungroup before splitting layers.
 
+## Arrange selected notes
+
+Use `arrange_notes` with `board_id`, 2–60 same-folder node IDs and current
+versions in `entities`, a fresh stable `request_id`, and optional
+`direction` (`auto`, `LR`, `RL`, `TB`, `BT`). First set `preview: true`
+if you need projected positions and bounds without changing the board.
+Then commit with `preview: false`; an identical committed retry replays
+the receipt. On version conflict reread the affected nodes. Connections
+and unrelated fields are preserved. Bounds use committed dimensions and
+caption reserves, not live browser measurements or camera position.
+
+
 ## Connect two nodes
 
 Use `link_notes` with `board_id`, a fresh UUID `id`, `source_id`, `target_id`,

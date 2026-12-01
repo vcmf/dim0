@@ -11,6 +11,7 @@
     "./canvas-note-templates.json": "./canvas-note-templates.json",
     "./canvas-folder-limits.json": "./canvas-folder-limits.json",
     "./canvas-link-template.json": "./canvas-link-template.json",
+    "./canvas-layout-core": "./canvas-layout-core.ts",
     "./jazz.permissions.json": "./jazz.permissions.json",
     "./private.permissions.json": "./private.permissions.json"
   },

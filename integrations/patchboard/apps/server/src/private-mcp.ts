@@ -1,3 +1,4 @@
+import { arrangeCanvasNotes, arrangeNotesInput, canvasArrangeIdentity } from "./canvas-layout.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
@@ -350,6 +351,19 @@ async function executePrivateMcp(
     catch (error) { return canvasFailure(error); }
   }, input.request_id, { tool: "move_canvas_entities",
     ...(board_id === grant.boardId ? { identity: canvasReparentIdentity(board_id, actorId, input) } : {}),
+  }));
+
+  if (canWrite()) mcpServer.registerTool("arrange_notes", {
+    description: "Arrange 2-60 selected versioned nodes in one folder using the shared Dagre/mind-map layout. Set preview=true to inspect bounds without writing; commit with a stable request_id and expected versions. Direction auto, LR, RL, TB or BT.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: arrangeNotesInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await arrangeCanvasNotes(db, board_id, actorId, input, { beforeWriteSubmit })); }
+    catch (error) { return canvasFailure(error); }
+  }, input.request_id, { tool: "arrange_notes",
+    ...(board_id === grant.boardId && !input.preview ? { identity: canvasArrangeIdentity(board_id, actorId, input) } : {}),
   }));
 
   if (canWrite()) mcpServer.registerTool("group_canvas_entities", {
