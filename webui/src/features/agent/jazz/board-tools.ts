@@ -1,9 +1,12 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { createDefaultNote } from "@/features/board/types/note"
-import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
+
+// Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
+export const markdownNoteTypes = ["rectangle", "text", "sheet", "ellipse", "diamond", "soft-diamond",
+  "tag", "layered-circle", "layered-rectangle", "thought-cloud", "capsule", "layered-diamond"] as const
 
 const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)
 
@@ -67,18 +70,13 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "write_note",
-      description: "Create a rectangle note in the current folder. Supply a fresh UUID, title, markdown and world coordinates. After an uncertain result read that ID before retrying.",
-      parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000), x: z.number(), y: z.number() }).strict(),
-      run: async ({ id, title, markdown, x, y }) => {
+      description: "Create an ordinary Markdown note with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the current folder; use null for root. After an uncertain result read that ID before retrying.",
+      parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000),
+        x: z.number().finite(), y: z.number().finite(), note_type: z.enum(markdownNoteTypes).optional(),
+        parent_id: entityId.nullable().optional() }).strict(),
+      run: async ({ parent_id, ...input }) => {
         checkScope()
-        const note = createDefaultNote({ boardId })
-        note.id = id
-        note.label = { markdown: title }
-        note.content = { markdown }
-        if (rootId) note.parentId = rootId
-        note.properties.nodePosition.position = { x, y }
-        const result = await createJazzCanvasEntity(boardId, "node", note)
-        return { id: result.id, version: result.version, updatedBy: result.updatedBy }
+        return writeJazzNote(boardId, { ...input, parent_id: parent_id === undefined ? rootId : parent_id })
       },
     }),
     defineTool({

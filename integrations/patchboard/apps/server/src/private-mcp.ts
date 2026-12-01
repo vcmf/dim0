@@ -1,4 +1,5 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
+import { createTypedCanvasNote, writeNoteInput } from "./canvas-note-create.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -321,6 +322,18 @@ async function executePrivateMcp(
       return output(await getCanvasEntity(db, board_id, actorId, entity_id));
     } catch (error) { return canvasFailure(error); }
   });
+
+  if (canWrite()) mcpServer.registerTool("write_note", {
+    description: "Create an ordinary Markdown note with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: writeNoteInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try {
+      return output(await createTypedCanvasNote(db, board_id, actorId, input));
+    } catch (error) { return canvasFailure(error); }
+  }, undefined, { tool: "write_note" }));
 
   if (canWrite()) mcpServer.registerTool("create_canvas_entity", {
     description: "Create a Dim0 note/document/applet/folder or link. JSON must include UUID id and graphUid equal to the OAuth-granted board.",

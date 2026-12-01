@@ -8,6 +8,7 @@
  */
 import { createHash } from "node:crypto";
 import { z } from "zod";
+import { markdownNoteTypes } from "./canvas-note-create.ts";
 import { PersistedWriteRejectedError, WriteWaitTimeoutError, type Db } from "jazz-tools";
 import { app } from "@patchboard/jazz-schema";
 import {
@@ -22,10 +23,7 @@ export const canvasFieldPatchSchema = z.union([
   z.object({content_markdown:z.string().max(16000)}).strict(),
 ]);
 export type CanvasFieldPatch = Readonly<z.infer<typeof canvasFieldPatchSchema>>;
-const markdownNoteTypes = new Set([
-  "rectangle","text","sheet","ellipse","diamond","soft-diamond","tag",
-  "layered-circle","layered-rectangle","thought-cloud","capsule","layered-diamond",
-]);
+const markdownNoteTypeSet = new Set<string>(markdownNoteTypes);
 export type CanvasVersionedPatchInput = Readonly<{
   boardId: string;
   actorId: string;
@@ -148,7 +146,7 @@ export async function patchCanvasMarkdown(
     if(body){
       const style=old.payload.style;
       if(old.payload.type!=="note" || !style || typeof style!=="object" ||
-        Array.isArray(style) || typeof style.type!=="string" || !markdownNoteTypes.has(style.type))
+        Array.isArray(style) || typeof style.type!=="string" || !markdownNoteTypeSet.has(style.type))
         throw new CanvasInvalid("Content patch requires an ordinary markdown note");
     }
     const previous=old.payload[field];

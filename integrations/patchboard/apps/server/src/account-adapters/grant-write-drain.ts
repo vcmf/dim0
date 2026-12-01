@@ -22,7 +22,7 @@ export type ProtectedMcpWriteLease=Readonly<{
   id:string;grantId:string;admissionId:string;
 }>;
 export type McpLeaseOperation=Readonly<{
-  tool:"create_note"|"create_canvas_entity"|"update_canvas_entity"|
+  tool:"create_note"|"write_note"|"create_canvas_entity"|"update_canvas_entity"|
     "patch_canvas_entity"|"delete_canvas_entity"|"update_applet_state"|
     "patch_typed_record"|"call-api-write";
   identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;

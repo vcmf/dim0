@@ -167,3 +167,12 @@ export function patchJazzCanvasMarkdown(boardId: string, id: string, version: nu
 export function searchJazzCanvasNotes(boardId: string, query: string, offset?: number) {
   return jsonRequest("search", "/search", { method: "POST", data: { board_id: boardId, query, offset } })
 }
+
+
+/** Create a typed ordinary note using the same semantic operation as OAuth MCP. */
+export function writeJazzNote(boardId: string, input: {
+  id: string; title: string; markdown: string; x: number; y: number;
+  note_type?: string; parent_id?: string | null;
+}): Promise<JazzCanvasRecord> {
+  return jsonRequest("write note", "/write-note", { method: "POST", data: { board_id: boardId, ...input } })
+}
