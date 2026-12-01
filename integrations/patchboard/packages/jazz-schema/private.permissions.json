@@ -70,6 +70,12 @@
       "update": "false",
       "delete": "false"
     },
+    "canvasDocumentTexts": {
+      "read": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
+    },
     "canvasEntities": {
       "read": {
         "anyOf": [

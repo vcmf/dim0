@@ -159,7 +159,7 @@ export async function resolveCanvasFolderPath(reader: Pick<Db, "one">, boardId: 
 }
 
 /** Validate new parent and folder count inside the same insert transaction. */
-async function validateCanvasCreatePlacement(reader: Pick<Db, "one" | "all">, boardId: string,
+export async function validateCanvasCreatePlacement(reader: Pick<Db, "one" | "all">, boardId: string,
   kind: CanvasEntityKind, payload: CanvasPayload) {
   const parent = payload.parentId;
   if (parent != null && typeof parent !== "string") throw new CanvasInvalid("Invalid folder parent");
@@ -247,6 +247,8 @@ export async function updateCanvasEntity(
     validateCanvasPayload(input.boardId, entity.kind, input.payload);
     if (input.payload.id !== input.id) throw new CanvasInvalid("Cannot change entity ID");
     const previous = projectCanvasEntity(entity).payload;
+    if ((previous.type === "document") !== (input.payload.type === "document"))
+      throw new CanvasInvalid("Document identity is immutable");
     // The generic replacement contract cannot bypass the atomic, receipt-backed
     // move command. Require a separate move even when the caller edits content.
     if ((previous.parentId ?? null) !== (input.payload.parentId ?? null))
@@ -297,6 +299,8 @@ export async function deleteCanvasEntity(
       })) throw new CanvasHierarchyConflict("ENTITY_HAS_LINKS");
     }
     tx.delete(app.canvasEntities, jazzCanvasStorageId(input.id));
+    const document = await tx.one(app.canvasDocumentTexts.where({ id: jazzCanvasStorageId(input.id) }));
+    if (document && document.boardId === input.boardId) tx.delete(app.canvasDocumentTexts, document.id);
     // A deleted applet must not leak runtime state into a later node with the
     // same ID. This cleanup is atomic with its authoritative Canvas deletion.
     const state = await tx.one(app.appletStates.where({ id: jazzCanvasStorageId(input.id) }));

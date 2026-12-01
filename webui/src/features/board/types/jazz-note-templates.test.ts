@@ -15,6 +15,9 @@ describe("Jazz typed note creation defaults", () => {
   it("keeps the server applet validator generated from the native compiler", () => {
     execFileSync(process.execPath, ["scripts/generate-jazz-applet-validator.mjs","--check"], { cwd:process.cwd() })
   })
+  it("keeps shared document search generated from the native chunker and index",()=>{
+    execFileSync(process.execPath,["scripts/generate-jazz-document-search.mjs","--check"],{cwd:process.cwd()})
+  })
   it("keeps the server templates identical to the canonical native note factory", () => {
     const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const, "applet" as const].map(nodeType => {
       const note = createDefaultNote({ boardId: "fixture", nodeType })

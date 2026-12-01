@@ -48,6 +48,7 @@ const DocumentUploadDialogBody = ({
   const parseDocument = useHarnessParseDocument(store, boardId, rootId)
   const userPlan = useAppStore((s) => s.userPlan)
 
+  const jazz=import.meta.env.VITE_DIM0_JAZZ_CANVAS==="1"
   const [file, setFile] = useState<File | null>(null)
   const [submitting, setSubmitting] = useState(false)
 
@@ -82,10 +83,10 @@ const DocumentUploadDialogBody = ({
     onOpenChange(false)
 
     try {
-      await parseDocument(file)
+      const result=await parseDocument(file)
       window.clearInterval(timer)
       toast.dismiss(id)
-      toast.success(`Document parsed. (${formatElapsed()})`, {
+      if(result)toast.success(`Document parsed. (${formatElapsed()})`, {
         icon: <SuccessIcon />,
         duration: 3000,
       })
@@ -94,7 +95,7 @@ const DocumentUploadDialogBody = ({
       console.error("[harness] document parse failed", err)
       window.clearInterval(timer)
       toast.dismiss(id)
-      toast.error(`Failed to parse document. (${formatElapsed()})`, {
+      toast.error(jazz && err instanceof Error ? err.message : `Failed to parse document. (${formatElapsed()})`, {
         icon: <ErrorIcon />,
         duration: 4000,
       })
@@ -109,10 +110,10 @@ const DocumentUploadDialogBody = ({
       <div className="space-y-2">
         <Input
           type="file"
-          accept="application/pdf"
+          accept={jazz?"application/pdf,.pdf,.md,.markdown,.txt":"application/pdf"}
           onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />
-        <p className="text-xs text-muted-foreground">PDF files only.</p>
+        <p className="text-xs text-muted-foreground">{jazz?"PDF (configured parser), Markdown and text files.":"PDF files only."}</p>
         <p className="text-xs text-muted-foreground">
           Document must stay within both limits: 30 pages max and 5 MB max.
         </p>

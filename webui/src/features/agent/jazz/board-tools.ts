@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -15,6 +15,15 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
   let workingFolder = rootId
   const reads = [
+    defineTool({
+      name:"doc_search",
+      description:"Search shared uploaded document text. Ground document answers in the returned passages and cite exact document titles and chunk IDs; content and entity versions identify the citation.",
+      parameters:z.object({query:z.string().trim().min(1).max(200)}).strict(),
+      run:async({query})=>{
+        checkScope()
+        return searchJazzDocuments(boardId,query)
+      },
+    }),
     defineTool({
       name:"learn_generate_applet",
       description:"Load the native declarative applet grammar and examples before creating or editing applet JSX.",
@@ -89,6 +98,25 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name:"write_document",
+      description:"Create a document from already extracted Markdown, or replace its text with current entity version. Supply stable request_id and caller UUID. For new documents use expected_version=0 and x/y; for replacements omit all placement fields and get explicit user approval. PDF parsing is a separate upload action.",
+      parameters:z.object({
+        id:entityId,expected_version:z.number().int().min(0).max(Number.MAX_SAFE_INTEGER-1),
+        request_id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),title:z.string().trim().min(1).max(2000),
+        markdown:z.string().min(1).max(200000),pages:z.number().int().min(1).max(30),
+        x:z.number().finite().optional(),y:z.number().finite().optional(),parent_id:entityId.nullable().optional(),
+      }).strict(),
+      run:async(input,ctx)=>{
+        checkScope()
+        if(input.expected_version>0){
+          if(!ctx.confirmTool || await ctx.confirmTool({name:"write_document",args:{id:input.id,title:input.title}})==="deny")
+            return {error:"user_declined"}
+          checkScope()
+        }
+        return writeJazzDocument(boardId,input.expected_version===0&&input.parent_id===undefined?{...input,parent_id:workingFolder}:input)
+      },
+    }),
     defineTool({
       name: "arrange_notes",
       description: "Arrange 2-60 selected versioned nodes in one folder. Shared Dagre/mind-map layout. Preview bounds without writing; commit with a stable request_id and current versions. Direction auto, LR, RL, TB or BT.",

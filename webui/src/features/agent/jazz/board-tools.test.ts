@@ -3,7 +3,7 @@ import { jazzBoardTools } from "./board-tools"
 
 
 describe("native assistant role-scoped discovery", () => {
-  const reads = ["get_applet_state", "get_canvas_entity", "learn_generate_applet", "learn_generate_diagram", "list_canvas_entities", "navigate", "search_notes"]
+  const reads = ["doc_search", "get_applet_state", "get_canvas_entity", "learn_generate_applet", "learn_generate_diagram", "list_canvas_entities", "navigate", "search_notes"]
 
   it("only offers committed board reads to a viewer", () => {
     const tools = jazzBoardTools("board", null, false, () => {})

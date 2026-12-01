@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {doc_search:"doc_search",write_document:"write_document",learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   // Check BOTH discovered inventories. Explicitly track legacy/raw operations;
   // an unexpected new MCP tool must acquire a native peer or a reviewed boundary.
   const unpairedMcp = ["create_canvas_entity","create_note","list_boards","read_board","update_canvas_entity"]
@@ -531,7 +531,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   // Reloaded transcripts are per authenticated account and board, never provider settings.
   // Reload can hit the same local Chromium asset retry failure as signup.
   // Never use force-click or retry a mutation; recover the CSS before opening chat.
-  for(const tab of [page,viewer.page]){
+  const ensureStyled=async tab=>{
     const styled=()=>tab.evaluate(()=>{
       const links=Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
       return links.some(link=>new URL(link.href).pathname.includes("/assets/index-")) &&
@@ -546,6 +546,8 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
       }
     }
   }
+  await ensureStyled(page)
+  await ensureStyled(viewer.page)
   await page.getByRole("button",{name:"Board assistant",exact:true}).click()
   await expect(page.getByRole("log")).toContainText("Layout parity complete.",{timeout:15000})
   await expect(page.getByRole("log")).toContainText("Applet source parity complete.")
@@ -606,5 +608,74 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   const denied = await client.callTool({name:"search_notes",arguments:{board_id:randomUUID(),query:"fixture"}})
   assert.equal(denied.isError,true)
   assert.match(denied.content[0].text,/BOARD_ACCESS_DENIED/)
+  // Real file picker ingestion, independent authorized MCP reader, and native
+  // chat retrieval after reload. Only the model transport is scripted.
+  const reader=await connect(await authorize(viewer,board,"board:read","Document citation rehearsal"))
+  const readDoc=query=>reader.callTool({name:"doc_search",arguments:{board_id:board,query}}).then(success)
+  assert.ok(!(await reader.listTools()).tools.some(t=>t.name==="write_document"))
+  await page.bringToFront()
+  const assistantToggle=page.getByRole("button",{name:"Board assistant",exact:true})
+  if(await assistantToggle.getAttribute("aria-expanded")==="true")await assistantToggle.click()
+  await page.getByRole("button",{name:"More actions",exact:true}).click()
+  await page.getByRole("menuitem",{name:/^Document/}).click()
+  const uploadDialog=page.getByRole("dialog",{name:"Upload a document"})
+  const initialText="# Research\n\nThe quasar is blue."
+  await uploadDialog.locator('input[type="file"]').setInputFiles({name:"Shared passage.md",mimeType:"text/markdown",buffer:Buffer.from(initialText)})
+  const uploaded=page.waitForResponse(r=>r.url().includes("/canvas/write-document")&&r.request().method()==="POST")
+  await uploadDialog.getByRole("button",{name:"Upload & Parse"}).click()
+  const uploadedResponse=await uploaded
+  assert.equal(uploadedResponse.status(),201,await uploadedResponse.text())
+  const doc=await uploadedResponse.json()
+  assert.equal(doc.version,1);assert.equal(doc.documentVersion,1)
+  const storedDoc=await call("get_canvas_entity",{entity_id:doc.id})
+  assert.equal(storedDoc.payload.type,"document")
+  const firstCitation=await readDoc("quasar")
+  assert.equal(firstCitation.results.length,1)
+  assert.equal(firstCitation.results[0].docId,doc.id)
+  assert.equal(firstCitation.results[0].docTitle,"Shared passage.md")
+  assert.equal(firstCitation.results[0].documentVersion,1)
+  assert.match(firstCitation.results[0].text,/The quasar is blue/)
+  await page.reload()
+  await ensureStyled(page)
+  await page.getByRole("button",{name:"Board assistant",exact:true}).click()
+  await page.getByRole("button",{name:"Model settings",exact:true}).click()
+  await page.getByLabel("Model ID",{exact:true}).fill("fixture-model")
+  await page.getByLabel("Provider API key").fill("synthetic-test-key")
+  let docTurn=0
+  let replaced
+  const replacement={id:doc.id,expected_version:1,request_id:randomUUID(),title:"Shared passage.md",markdown:"The lighthouse is green.",pages:1}
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(docTurn===0){
+      delta={tool_calls:[{index:0,id:"doc-read-1",type:"function",function:{name:"doc_search",arguments:JSON.stringify({query:"quasar"})}}]}
+    }else if(docTurn===1){
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),firstCitation)
+      replaced=await call("write_document",replacement)
+      assert.equal(replaced.version,2);assert.equal(replaced.documentVersion,2)
+      assert.deepEqual(await call("write_document",replacement),{...replaced,replayed:true})
+      delta={tool_calls:[{index:0,id:"doc-read-2",type:"function",function:{name:"doc_search",arguments:JSON.stringify({query:"lighthouse"})}}]}
+    }else if(docTurn===2){
+      const citation=await readDoc("lighthouse")
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),citation)
+      assert.deepEqual(citation.results,[{docId:doc.id,docTitle:replacement.title,chunkId:doc.id+"#0",text:replacement.markdown,documentVersion:2,entityVersion:2}])
+      assert.deepEqual((await readDoc("quasar")).results,[])
+      delta={content:"Document citation parity complete."}
+    }else throw new Error("Unexpected document model turn")
+    docTurn++
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Find and cite the uploaded document")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Document citation parity complete.",{timeout:30000})
+  assert.equal(docTurn,3)
+  await viewer.page.goto(origin+"/boards/"+board)
+  const docRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+doc.id)
+  assert.equal(docRead.status,200)
+  assert.equal(docRead.body.version,2)
+  assert.deepEqual(docRead.body,await call("get_canvas_entity",{entity_id:doc.id}))
+  console.log("NATIVE_DOCUMENT_PARITY_PASS",JSON.stringify({actualMarkdownUpload:true,independentViewerMcp:true,exactCitations:true,ownerReload:true,version:2,documentVersion:2,replayed:true}))
   console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:Object.keys(peers).sort(),version:3}))
 }

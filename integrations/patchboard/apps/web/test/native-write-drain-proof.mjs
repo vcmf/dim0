@@ -274,6 +274,7 @@ try {
   try{
     for(const [name,args] of [
       ["create_note",{...base,text:"Independent B receipt",request_id:randomUUID()}],
+      ["write_document",{...base,id:randomUUID(),expected_version:0,request_id:randomUUID(),title:"Lease document",markdown:"Lease fixture",pages:1,x:0,y:0}],
       ["write_note",{...base,id:typedNoteId,title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
       ["create_folder",{...base,id:folderId,title:"Folder lease fixture",x:0,y:0}],
       ["create_canvas_entity",{...base,kind:"node",payload:payload(boardB,appletId,1,"one",style)}],

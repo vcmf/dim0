@@ -17,6 +17,14 @@ const asString = (value: unknown): string => (typeof value === "string" ? value 
 
 /** Human-facing copy + preview for a pending off-board tool request. */
 const describe = (req: ToolConfirmRequest): { title: string; hint: string; preview: string; Icon: typeof GlobeIcon } => {
+  if (req.name === "write_document") {
+    return {
+      title: "Replace this document's text?",
+      hint: "This replaces the shared searchable passages. Other board members will see the new version.",
+      preview: asString(req.args.title),
+      Icon: GlobeIcon,
+    }
+  }
   if (req.name === "create_table") {
     return {
       title: "Create this table?",
@@ -93,7 +101,7 @@ export const ToolConfirmDialog = () => {
           {/* "Allow once" gates the next call again; "Allow for this request"
               auto-approves further calls to this tool for the rest of the run. */}
           <Button variant="outline" onClick={() => resolve("once")}>Allow once</Button>
-          {!["delete_canvas_entity","create_table"].includes(pending.name) && <Button onClick={() => resolve("always")}>Allow for this request</Button>}
+          {!["delete_canvas_entity","create_table","write_document"].includes(pending.name) && <Button onClick={() => resolve("always")}>Allow for this request</Button>}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
