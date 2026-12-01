@@ -244,3 +244,20 @@ export function learnJazzDiagram(boardId:string):Promise<{version:number;guidanc
 export function learnJazzApplet(boardId:string):Promise<{version:number;guidance:string}> {
   return jsonRequest("learn applet", "/learn-applet?board_id="+encodeURIComponent(boardId))
 }
+
+export type JazzDocumentInput = {
+  id: string; expected_version: number; request_id: string; title: string; markdown: string; pages: number;
+  x?: number; y?: number; parent_id?: string | null;
+}
+export type JazzDocumentReceipt = {
+  id: string; version: number; updatedBy: string; documentVersion: number; chunkCount: number;
+  pages: number; receiptId: string; replayed: boolean;
+}
+export function writeJazzDocument(boardId: string, input: JazzDocumentInput): Promise<JazzDocumentReceipt> {
+  return jsonRequest("write document", "/write-document", {method:"POST",data:{board_id:boardId,...input}})
+}
+export function searchJazzDocuments(boardId: string, query: string): Promise<{results:{
+  chunkId:string; docId:string; docTitle:string; text:string; documentVersion:number; entityVersion:number
+}[]}> {
+  return jsonRequest("search documents", "/doc-search", {method:"POST",data:{board_id:boardId,query}})
+}

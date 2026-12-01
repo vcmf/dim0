@@ -1,3 +1,4 @@
+import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput,canvasDocumentIdentity} from "./canvas-document.ts";
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
 import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput, canvasArrangeIdentity } from "./canvas-layout.ts";
@@ -295,6 +296,28 @@ async function executePrivateMcp(
   // Values reached this handler as JSON over HTTP; Zod 3 lacks z.json().
   const canvasEntity = z.record(z.string(), z.unknown()).transform((value): CanvasPayload => value as CanvasPayload);
   const canvasId = z.string().regex(canvasEntityIdPattern);
+
+  if(canRead())mcpServer.registerTool("doc_search",{
+    description:"Search committed document text on the authorized board. Returns ranked passages with document title, document ID, chunk ID and content/entity versions for citations.",
+    annotations:{readOnlyHint:true},
+    inputSchema:docSearchInput.extend({board_id:boardId}),
+  },async({board_id,...input})=>{
+    if(!admitted("board:read"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+    try{return output(await searchCanvasDocuments(db,board_id,actorId,input));}
+    catch(error){return canvasFailure(error);}
+  });
+
+  if(canWrite())mcpServer.registerTool("write_document",{
+    description:"Create a document from already extracted Markdown (no PDF OCR), or replace an existing document's text atomically. Supply caller ID, title, pages, stable request_id; expected_version=0 and x/y for creation, current entity version and no position/parent fields for replacement. Returns entity and document content versions. Use doc_search for citation readback.",
+    annotations:{readOnlyHint:false,destructiveHint:true},
+    inputSchema:writeDocumentInput.extend({board_id:boardId}),
+  },async({board_id,...input})=>withWriteLease(async()=>{
+    if(!admitted("board:write"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+    try{return output(await writeCanvasDocument(db,board_id,actorId,input,{beforeWriteSubmit}));}
+    catch(error){return canvasFailure(error);}
+  },input.request_id,{tool:"write_document",...(board_id===grant.boardId?{identity:canvasDocumentIdentity(board_id,actorId,input)}:{})}));
 
   if (canRead()) mcpServer.registerTool("learn_generate_applet", {
     description: "Load the native declarative applet grammar, examples and Jazz-specific authoring contract.",

@@ -116,6 +116,23 @@ versioned batch move; read the new version before any other edit.
 Jazz account. Do not claim that a display name, ChatGPT identity or
 text in the card proves the writer's identity.
 
+## Shared documents and citations
+
+Use `doc_search` with the authorized board ID and a query. Cite returned
+`docTitle`, `docId`, `chunkId` and `documentVersion`; use the quoted
+passage, not a guessed answer. Metadata-only documents need their text
+uploaded first.
+
+Use `write_document` for extracted Markdown or plain text, not PDF bytes.
+Supply a UUID `id`, `title`, `markdown`, `pages`, and stable
+`request_id`. Creation uses `expected_version: 0`, `x`, `y`, and an
+optional `parent_id`. Replacement requires the current entity version and
+user approval, and omits placement fields. Retry the identical request
+only with the same request ID. The receipt includes separate entity and
+document content versions. The existing native upload dialog parses PDFs
+with its configured parser. Search does not expose a document from another
+board. Deleting a document also deletes its canonical text.
+
 ## Shared applet runtime state
 
 For persist-enabled applets, read the canonical JSON state with

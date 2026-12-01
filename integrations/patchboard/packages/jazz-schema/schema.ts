@@ -167,6 +167,13 @@ export const schema = s.defineSchema({
     field: s.enum("label.markdown","content.markdown"),
   }, { board: s.rel("boards", "boardId") })
     .indexOnly(["boardId", "entityId"]),
+  /** Server-owned extracted text. The row ID is the canonical canvas document ID;
+   * content revision is independent of geometry/version-only changes.
+   */
+  canvasDocumentTexts: s.table({
+    boardId: s.uuid(), version: s.int(), pages: s.int(),
+    chunks: s.json(), updatedBy: s.uuid(),
+  }, { board: s.rel("boards", "boardId") }).indexOnly(["boardId"]),
   /** Server-only receipt for atomic multi-entity canvas mutations. */
   canvasBatchReceipts: s.table({
     boardId: s.uuid(), actorId: s.uuid(), requestId: s.string(),
@@ -355,6 +362,7 @@ export const permissions = definePermissions({
   canvasPatchReceipts: { read: false, insert: false, update: false, delete: false },
   canvasPatchEvents: { read: false, insert: false, update: false, delete: false },
   canvasBatchReceipts: { read: false, insert: false, update: false, delete: false },
+  canvasDocumentTexts: { read: false, insert: false, update: false, delete: false },
   typedCatalogReceipts: { read: false, insert: false, update: false, delete: false },
   typedCatalogEvents: { read: false, insert: false, update: false, delete: false },
   typedDatasets: { read: false, insert: false, update: false, delete: false },

@@ -1,3 +1,4 @@
+import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput} from "./canvas-document.ts";
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
 import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput } from "./canvas-layout.ts";
@@ -446,6 +447,14 @@ export async function privateBoardRequest(
       const boardId = boardIdSchema.parse(url.searchParams.get("board_id"));
       const role = await canvasBoardRole(db, boardId, accountId);
       return json({ board_id: boardId, role, entities: await listCanvasEntities(db, boardId, accountId) });
+    }
+    if(pathname==="/patchboard-private/api/canvas/doc-search"&&request.method==="POST"){
+      const {board_id,...input}=docSearchInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,4096));
+      return json(await searchCanvasDocuments(db,board_id,accountId,input));
+    }
+    if(pathname==="/patchboard-private/api/canvas/write-document"&&request.method==="POST"){
+      const {board_id,...input}=writeDocumentInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,1_300_000));
+      return json(await writeCanvasDocument(db,board_id,accountId,input),input.expected_version===0?201:200);
     }
     if (pathname === "/patchboard-private/api/canvas/learn-applet" && request.method === "GET") {
       const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));

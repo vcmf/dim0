@@ -1,4 +1,10 @@
 import { useCallback } from "react"
+import { useIsSignedIn } from "@/lib/auth"
+import { useByokStore } from "@/features/agent/byok/byok-store"
+import { resolveParseClient } from "@/features/agent/engine/doc-parse"
+import { ingestJazzDocument } from "@/features/agent/jazz/ingest-jazz-document"
+import { beneathBorderOrigin } from "../agent/beneath-border"
+import { generateUuid } from "@/lib/common"
 import {
   type CanvasStore,
   type Edge,
@@ -38,9 +44,19 @@ export const useHarnessParseDocument = (
   boardId: string | null,
   rootId: string | null,
 ) => {
+  const signedIn=useIsSignedIn()
+  const byokKey=useByokStore(s=>s.parseKey)
+  const jazz=import.meta.env.VITE_DIM0_JAZZ_CANVAS==="1"
   return useCallback(
     async (file: File): Promise<ParseDocumentResult | null> => {
       if (!boardId) return null
+      if(jazz){
+        const result=await ingestJazzDocument({boardId,rootId,position:beneathBorderOrigin(store),file,
+          parser:resolveParseClient({signedIn,byokKey,runId:generateUuid()}),
+          confirmReplace:title=>window.confirm("Replace "+title+"? This replaces its shared searchable text."),
+        })
+        return result?{nodesAdded:1,edgesAdded:0}:null
+      }
       const { notes, links } = await parseDocument(boardId, file, rootId ?? undefined)
 
       const scopeRoot = rootId ?? undefined
@@ -74,6 +90,6 @@ export const useHarnessParseDocument = (
 
       return { nodesAdded: nodes.length, edgesAdded: edges.length }
     },
-    [store, boardId, rootId],
+    [store, boardId, rootId, jazz, signedIn, byokKey],
   )
 }
