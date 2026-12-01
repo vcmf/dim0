@@ -16,8 +16,8 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 
 | Local tool | Native Jazz chat (current increment) | External MCP (current increment) | Remaining paired outcome |
 |---|---|---|---|
-| write_note | Typed ordinary Markdown note creation with title, body, position and existing folder target | write_note (shared semantic operation); create_canvas_entity (raw) remains | Executable/media/slide authoring and layout remain; typed ordinary note creation implemented |
-| edit_note | Versioned title or ordinary Markdown body patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Body/title parity proven; typed source and style editing remain |
+| write_note | Typed Markdown and validated declarative applet creation with title, body, position and folder target | write_note (shared semantic operation); create_canvas_entity (raw) remains | Typed Markdown and applet authoring paired; media/slide and legacy executable formats remain |
+| edit_note | Versioned title, ordinary Markdown or validated applet source patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Title/body and applet source paired; general style and legacy format edits remain |
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Shared typed link creation | link_notes (shared); raw create remains | Exact connection ID and version; same-board/layer endpoints enforced |
 | arrange_notes | Shared versioned selection layout with preview | arrange_notes (shared) | Committed sizes, conservative captions; no unselected-obstacle avoidance |
@@ -30,7 +30,7 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | delete_memory | Pending | None | Same boundary, explicit target and deletion confirmation |
 | recall_memory | Pending | None | Same boundary, filtered retrieval with provenance |
 | learn_generate_diagram | Shared versioned native guidance | learn_generate_diagram (shared) | Existing shapes, link validators and layout compose linked diagrams |
-| learn_generate_applet | Pending | Raw entity and separate state calls | Shared grammar, validator, example and state readback |
+| learn_generate_applet | Shared canonical guide and validated authoring | learn_generate_applet, write_note, patch_canvas_entity and state calls | Paired source create/edit, invalid rejection, independent state retention |
 | learn_generate_html_widget | Pending | No equivalent resource | Agree supported legacy types and publish compatibility guidance |
 | web_search (runtime) | Pending | None | Client-owned web research or an explicitly consented shared service |
 | fetch (runtime) | Pending | None | Decide client ownership and board-import contract; preserve confirmation |
@@ -47,10 +47,10 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list projects metadata |
 | create_canvas_entity | Typed ordinary note subset via write_note | Raw payload remains external-only; links and artifact types need semantic authoring |
-| write_note | Shared ordinary Markdown creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
+| write_note | Shared Markdown and validated declarative applet creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
 | create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
 | update_canvas_entity | Typed semantic mutations only | Raw replacement remains MCP-only; parent changes require move; folder identity and link integrity guarded |
-| patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
+| patch_canvas_entity | Title, ordinary Markdown body and validated applet source change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | learn_generate_diagram | Shared versioned diagram guidance | Same canonical guide with Jazz-specific IDs and versions |
 | link_notes | Shared typed connection | Same-board/layer endpoint checks |
 | group_canvas_entities | Shared versioned group/ungroup | Same-layer selection, receipt replay |
@@ -133,3 +133,7 @@ Generic replacement cannot alter a parent or convert a folder to/from another no
 ### Twelfth increment: diagram authoring guidance (#52/#53/#57)
 
 Both interfaces expose the original native diagram guide with a Jazz argument adapter. The deployable JSON guide is drift-checked against the existing Markdown source. Diagrams are ordinary committed note and link entities, not a second diagram format: use typed write_note, link_notes and arrange_notes. The paired rehearsal creates an ellipse/decision/rectangle flow with native chat, matches its exact node and connector records in MCP, then exercises preview and layout in both directions. No new diagram renderer or execution engine.
+
+### Validated applet source
+
+The typed write_note and edit_note / patch_canvas_entity adapters reuse the native declarative compiler and smoke test, built deterministically from the frontend validator into a server bundle with a drift check. Source edits retain the applet state version, use the existing content receipt and enforce CAS. Both guides are generated from the existing authoring prompts. Legacy generic raw payload routes remain compatible; typed validation does not imply a guarantee for all raw or legacy HTML/code payloads. The paired browser proof covers rejected invalid source, successful native create/edit and external edit/replay, identical records and retained state after independent Viewer reload.

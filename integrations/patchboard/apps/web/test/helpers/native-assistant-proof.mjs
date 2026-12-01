@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -379,6 +379,63 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(groupRead.status,200)
   assert.deepEqual(groupRead.body,ungrouped)
   console.log("NATIVE_GROUP_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
+  const typedAppletId=randomUUID()
+  const appletInitial='<Widget state={{ count: 0 }} persist><div>{count}</div></Widget>'
+  const appletNativeEdit='<Widget state={{ count: 0 }} persist><div>Native count: {count}</div></Widget>'
+  const appletMcpEdit='<Widget state={{ count: 0 }} persist><div>MCP count: {count}</div></Widget>'
+  const invalidSource='<Widget><Nope/></Widget>'
+  const appletCreate={id:typedAppletId,title:"Typed counter",note_type:"applet",markdown:appletInitial,x:1600,y:1200,parent_id:null}
+  const appletEdit={entity_id:typedAppletId,expected_version:1,request_id:randomUUID(),applet_source:appletNativeEdit}
+  const appletSteps=[["learn_generate_applet",{}],["write_note",{...appletCreate,markdown:invalidSource}],["write_note",appletCreate],["edit_note",appletEdit],["get_canvas_entity",{entity_id:typedAppletId}]]
+  let appletTurn=0,appletCreated,appletReversed,typedAppletState
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    if(appletTurn===1){
+      const guide=JSON.parse(model.messages.at(-1).content)
+      assert.deepEqual(guide,await call("learn_generate_applet",{}))
+      assert.match(guide.guidance,/restricted subset/)
+    }else if(appletTurn===2){
+      const denial=JSON.parse(model.messages.at(-1).content)
+      assert.match(denial.message,/APPLET_SOURCE_INVALID/)
+      assert.equal(await call("get_canvas_entity",{entity_id:typedAppletId}),null)
+    }else if(appletTurn===3){
+      appletCreated=JSON.parse(model.messages.at(-1).content)
+      assert.equal(appletCreated.payload.content.markdown,appletInitial)
+      assert.deepEqual(appletCreated,await call("get_canvas_entity",{entity_id:typedAppletId}))
+      typedAppletState=await call("update_applet_state",{note_id:typedAppletId,expected_version:0,value:{count:11}})
+    }else if(appletTurn===4){
+      const committed=JSON.parse(model.messages.at(-1).content)
+      assert.equal(committed.version,2)
+      const native=await call("get_canvas_entity",{entity_id:typedAppletId})
+      assert.deepEqual(native.payload,{...appletCreated.payload,version:2,content:{...appletCreated.payload.content,markdown:appletNativeEdit}})
+      assert.deepEqual(await call("patch_canvas_entity",{entity_id:typedAppletId,expected_version:1,request_id:appletEdit.request_id,field_patch:{applet_source:appletNativeEdit}}),{...committed,replayed:true})
+      const bad=await client.callTool({name:"patch_canvas_entity",arguments:{board_id:board,entity_id:typedAppletId,expected_version:2,request_id:randomUUID(),field_patch:{applet_source:invalidSource}}})
+      assert.equal(bad.isError,true)
+      assert.match(bad.content[0].text,/APPLET_SOURCE_INVALID/)
+      assert.deepEqual(await call("get_canvas_entity",{entity_id:typedAppletId}),native)
+      await call("patch_canvas_entity",{entity_id:typedAppletId,expected_version:2,request_id:randomUUID(),field_patch:{applet_source:appletMcpEdit}})
+      appletReversed=await call("get_canvas_entity",{entity_id:typedAppletId})
+      assert.equal(appletReversed.version,3)
+      assert.equal(appletReversed.payload.content.markdown,appletMcpEdit)
+      assert.deepEqual(await call("get_applet_state",{note_id:typedAppletId}),typedAppletState)
+    }else if(appletTurn===5){
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),appletReversed)
+    }
+    const step=appletSteps[appletTurn++]
+    const delta=step?{tool_calls:[{index:0,id:"typed-applet-"+appletTurn,type:"function",function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{content:"Applet source parity complete."}
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Create and revise a declarative counter applet")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Applet source parity complete.",{timeout:30000})
+  assert.equal(appletTurn,6)
+  await viewer.page.reload()
+  const typedAppletRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+typedAppletId)
+  assert.equal(typedAppletRead.status,200)
+  assert.deepEqual(typedAppletRead.body,appletReversed)
+  console.log("NATIVE_APPLET_SOURCE_PARITY_PASS",JSON.stringify({guidanceMatches:true,invalidDeniedBoth:true,nativeVersion:2,mcpVersion:3,sharedStateUnchanged:true,replay:true,viewerReload:true}))
   const diagramNodes=[["Start","ellipse"],["Check","diamond"],["Complete","rectangle"]].map(([title,note_type])=>({id:randomUUID(),title,note_type,markdown:title,x:900,y:900,parent_id:null}))
   const diagramLinks=[{id:randomUUID(),source_id:diagramNodes[0].id,target_id:diagramNodes[1].id},{id:randomUUID(),source_id:diagramNodes[1].id,target_id:diagramNodes[2].id,label:"yes"}]
   const diagramSteps=[["learn_generate_diagram",{}],...diagramNodes.map(node=>["write_note",node]),...diagramLinks.map(link=>["link_notes",link])]

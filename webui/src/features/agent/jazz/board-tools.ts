@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -15,6 +15,16 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
   let workingFolder = rootId
   const reads = [
+    defineTool({
+      name:"learn_generate_applet",
+      description:"Load the native declarative applet grammar and examples before creating or editing applet JSX.",
+      parameters:z.object({}).strict(),
+      keepFullResult:true,
+      run:async()=>{
+        checkScope()
+        return learnJazzApplet(boardId)
+      },
+    }),
     defineTool({
       name:"learn_generate_diagram",
       description:"Load guidance before composing a mindmap, taxonomy, schema or flowchart with linked notes and layout.",
@@ -168,9 +178,9 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "write_note",
-      description: "Create an ordinary Markdown note with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the working folder; use null for root. After an uncertain result read that ID before retrying.",
+      description: "Create an ordinary Markdown note or compiler-validated applet (note_type=applet; markdown contains JSX) with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the working folder; use null for root. After an uncertain result read that ID before retrying.",
       parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000),
-        x: z.number().finite(), y: z.number().finite(), note_type: z.enum(markdownNoteTypes).optional(),
+        x: z.number().finite(), y: z.number().finite(), note_type: z.enum([...markdownNoteTypes,"applet"]).optional(),
         parent_id: entityId.nullable().optional() }).strict(),
       run: async ({ parent_id, ...input }) => {
         checkScope()
@@ -179,17 +189,17 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "edit_note",
-      description: "Edit exactly one field: title or markdown body of an ordinary note (not executable source). Read the current version and reuse the request ID for identical retries.",
+      description: "Edit exactly one field: title, markdown body of an ordinary note, or validated applet_source. Read the current version and reuse the request ID for identical retries.",
       parameters: z.object({
         entity_id: entityId, expected_version: z.number().int().positive(),
         request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
-        title: z.string().max(2000).optional(), markdown: z.string().max(16000).optional(),
-      }).strict().refine(args => (args.title !== undefined) !== (args.markdown !== undefined),
-        "Supply exactly one of title or markdown"),
-      run: async ({ entity_id, expected_version, request_id, title, markdown }) => {
+        title: z.string().max(2000).optional(), markdown: z.string().max(16000).optional(), applet_source:z.string().max(16000).optional(),
+      }).strict().refine(args => [args.title,args.markdown,args.applet_source].filter(v=>v!==undefined).length===1,
+        "Supply exactly one of title, markdown or applet_source"),
+      run: async ({ entity_id, expected_version, request_id, title, markdown, applet_source }) => {
         checkScope()
         return patchJazzCanvasMarkdown(boardId, entity_id, expected_version, request_id,
-          title !== undefined ? { label_markdown: title } : { content_markdown: markdown! })
+          title !== undefined ? { label_markdown: title } : applet_source!==undefined ? {applet_source} : { content_markdown: markdown! })
       },
     }),
   ]
