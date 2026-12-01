@@ -662,7 +662,8 @@ function HarnessCanvasInner({
   const { t } = useCopy()
   const renderView = useRenderCustomNodeView()
   const isBoard = viewMode === "board"
-  const jazzMode = import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
+  // Local boards retain device-only chrome even in a Jazz-enabled web build.
+  const jazzMode = canCollab && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
   // Hide non-essential chrome (toolbar, viewport controls, minimap)
   // during presentation so the canvas reads as a clean slide. Other
   // already-self-hiding chrome (readonly chip, top-right strip) stays

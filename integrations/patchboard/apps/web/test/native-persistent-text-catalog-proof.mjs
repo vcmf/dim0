@@ -591,6 +591,41 @@ async function runNarrowChrome(board,owner){
   },atLeft);
   const inside=(r,width)=>r.x>=-1&&r.x+r.width<=width+1;
   const overlaps=(a,b)=>a.x<b.x+b.width-1&&a.x+a.width>b.x+1&&a.y<b.y+b.height-1&&a.y+a.height>b.y+1;
+  // The same Jazz-enabled bundle must still render the signed-out local layout.
+  const localContext=await browser.newContext({viewport:{width:360,height:850},ignoreHTTPSErrors:true,serviceWorkers:"block"});
+  try{
+    stage="signed-out local board with long title at 360 CSS px";
+    const local=await localContext.newPage();
+    await local.goto(origin+"/local");
+    assert.equal((await api(local,"me")).body.signedIn,false);
+    assert.equal(await local.evaluate(()=>innerWidth),360);
+    const group=local.getByRole("list",{name:"On this device"});
+    await group.getByText("New Board",{exact:true}).click();
+    await expect(local).toHaveURL(/\/local\/.+/,options);
+    const boardUrl=local.url(),longTitle="Long local board title for narrow mobile viewport acceptance";
+    await local.goto(origin+"/local");
+    await group.getByRole("heading",{name:"Untitled board"}).dispatchEvent("dblclick");
+    const input=group.getByRole("textbox");
+    await input.fill(longTitle);await input.press("Enter");
+    await expect(group.getByText(longTitle,{exact:true})).toBeVisible(options);
+    await local.goto(boardUrl);
+    const title=local.getByRole("navigation",{name:"Breadcrumb"}).getByText(longTitle,{exact:true});
+    const badge=local.getByText("On device",{exact:true});
+    const toolbar=local.getByRole("toolbar",{name:"Board toolbar"});
+    for(const c of [title,badge,toolbar])await expect(c).toBeVisible(options);
+    await expect(local.getByRole("button",{name:"Sign out",exact:true})).toHaveCount(0,options);
+    const rects=await Promise.all([title,badge,toolbar].map(c=>c.boundingBox()));
+    assert.ok(rects.every(r=>r&&inside(r,360)),"local controls outside viewport");
+    for(let i=0;i<rects.length;i++)for(let j=i+1;j<rects.length;j++)assert.ok(!overlaps(rects[i],rects[j]),"local controls overlap");
+    await local.screenshot({path:join(evidence,"local-long-title-360.png"),animations:"disabled"});
+    await toolbar.getByRole("button",{name:"More actions",exact:true}).click();
+    await expect(local.getByRole("menu")).toBeVisible(options);
+    await local.screenshot({path:join(evidence,"local-more-360.png"),animations:"disabled"});
+    await local.keyboard.press("Escape");
+    await expect(local.getByRole("menu")).toHaveCount(0,options);
+    await save("local-chrome-360-trace",{width:360,signedIn:false,longTitle:true,noOverlap:true,menuOpened:true,menuDismissed:true,engine:browser.version()});
+    console.log("LOCAL_LONG_TITLE_360_PASS");
+  }finally{await localContext.close();}
   for(const lang of ["en","ru"]){
     if(lang==="ru"){
       await page.goto(origin+"/settings");
@@ -619,6 +654,21 @@ async function runNarrowChrome(board,owner){
       const more=toolbar.getByRole("button",{name:lang==="ru"?"Другие действия":"More actions",exact:true});
       await more.scrollIntoViewIfNeeded();
       await expect.poll(()=>hit(more),options).toBe(true);
+      if(width===360){
+        assert.equal(await page.evaluate(()=>innerWidth),360);
+        const change=toolbar.getByRole("button",{name:"Change view"});
+        await change.click();
+        await page.getByRole("menuitem",{name:"Files",exact:true}).click();
+        await expect(change).toContainText("Files",options);
+        await change.click();
+        await page.getByRole("menuitem",{name:"Board",exact:true}).click();
+        await expect(change).toContainText("Board",options);
+        await more.click();
+        await expect(page.getByRole("menu")).toBeVisible(options);
+        await page.screenshot({path:join(evidence,"more-menu-"+lang+"-360.png"),animations:"disabled"});
+        await page.keyboard.press("Escape");
+        await expect(page.getByRole("menu")).toHaveCount(0,options);
+      }
       if(width===430){
         const label=lang==="ru"?"Другие действия":"More actions";
         const labels=lang==="ru"?["Значки","Изображения","Вложенная доска","Документ","Песочница кода","Апплет"]:["Icons","Images","Sub-board","Document","Code sandbox","Applet"];

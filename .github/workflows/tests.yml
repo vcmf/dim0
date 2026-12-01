@@ -102,6 +102,12 @@ jobs:
         run: npm run e2e
         working-directory: webui
 
+      - name: E2E (local board chrome in Jazz-enabled build)
+        run: npm run e2e -- e2e/local.spec.ts --grep "keeps local board chrome"
+        working-directory: webui
+        env:
+          VITE_DIM0_JAZZ_CANVAS: "1"
+
   backend:
     name: backend (ruff + unit tests)
     runs-on: ubuntu-latest
