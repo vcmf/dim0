@@ -106,7 +106,8 @@ export async function proveAcc051LiveTypedRecord({
     try{
       await connect();
       const tools=(await client.listTools()).tools.map(x=>x.name);
-      assert.equal(tools.length,11);
+      assert.equal(tools.length,12);
+      assert.ok(tools.includes("search_notes"));
       assert.ok(!tools.includes("patch_typed_record"));
       const denied=await client.callTool({name:"patch_typed_record",arguments:body}).catch(e=>({rejected:String(e)}));
       assert.ok(denied.isError || denied.rejected);
@@ -156,7 +157,8 @@ export async function proveAcc051LiveTypedRecord({
     assert.ok(editorTools.includes("patch_typed_record"));
     assert.ok(viewerTools.includes("patch_typed_record"),
       "writer scoped but current viewer role cannot use it");
-    assert.equal(editorTools.length,13);
+    assert.equal(editorTools.length,14);
+    assert.ok(editorTools.includes("search_notes"));
     assert.ok(!readOnlyTools.includes("patch_typed_record"),
       "read-only OAuth consent never discovers typed writes");
     const command=(recordId,requestId,title="Demo rehearsed.",

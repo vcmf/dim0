@@ -510,6 +510,7 @@ try {
         ["list_boards", {}],
         ["read_board", { board_id: boardId }],
         ["list_canvas_entities", { board_id: boardId }],
+        ["search_notes", { board_id: boardId, query: "Denied callback fixture" }],
         ["get_canvas_entity", { board_id: boardId, entity_id: canvasId }],
         ["get_applet_state", { board_id: boardId, note_id: canvasId }],
         ["create_note", { board_id: boardId, text: "Denied callback fixture", request_id: randomUUID() }],
