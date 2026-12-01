@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -338,6 +338,47 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(linkRead.status,200)
   assert.deepEqual(linkRead.body,reverseRecord)
   console.log("NATIVE_LINK_PARITY_PASS",JSON.stringify({nativeVersion:1,mcpVersion:1,sameRecords:true,viewerReload:true,crossLayerDenied:true,linkedDeleteDenied:true}))
+  const group_id=randomUUID()
+  const groupedInput={entities:[{entity_id:forwardLink,expected_version:1},{entity_id:reverseLink,expected_version:1}],mode:"group",group_id,request_id:randomUUID()}
+  const forwardBefore=await call("get_canvas_entity",{entity_id:forwardLink})
+  let groupTurn=0, ungrouped
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(groupTurn++===0){
+      delta={tool_calls:[{index:0,id:"group-1",type:"function",function:{name:"group_canvas_entities",arguments:JSON.stringify(groupedInput)}}]}
+    }else if(groupTurn===2){
+      const receipt=JSON.parse(model.messages.at(-1).content)
+      assert.equal(receipt.replayed,false)
+      assert.equal(receipt.entities.length,2)
+      assert.ok(receipt.entities.every(e=>e.version===2&&e.group_ids[0]===group_id))
+      const read=await call("get_canvas_entity",{entity_id:forwardLink})
+      assert.deepEqual(read.payload,{...forwardBefore.payload,version:2,style:{...forwardBefore.payload.style,groupIds:[group_id]}})
+      assert.deepEqual(await call("group_canvas_entities",groupedInput),{...receipt,replayed:true})
+      const stale=await client.callTool({name:"group_canvas_entities",arguments:{board_id:board,...groupedInput,request_id:randomUUID()}})
+      assert.equal(stale.isError,true)
+      assert.match(stale.content[0].text,/VERSION_CONFLICT/)
+      await call("group_canvas_entities",{...groupedInput,mode:"ungroup",entities:groupedInput.entities.map(e=>({...e,expected_version:2})),request_id:randomUUID()})
+      ungrouped=await call("get_canvas_entity",{entity_id:reverseLink})
+      assert.deepEqual(ungrouped.payload,{...reverseRecord.payload,version:3})
+      delta={tool_calls:[{index:0,id:"group-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:reverseLink})}}]}
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),ungrouped)
+      delta={content:"Grouping parity complete."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Group the two connections")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Grouping parity complete.",{timeout:30000})
+  assert.equal(groupTurn,3)
+  await viewer.page.reload()
+  const groupRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+reverseLink)
+  assert.equal(groupRead.status,200)
+  assert.deepEqual(groupRead.body,ungrouped)
+  console.log("NATIVE_GROUP_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)

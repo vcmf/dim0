@@ -3,6 +3,7 @@ import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolder
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
 import { moveCanvasEntities, moveCanvasInput, canvasReparentIdentity } from "./canvas-reparent.ts";
 import { createCanvasLink, createLinkInput } from "./canvas-link-create.ts";
+import { groupCanvasEntities, groupCanvasInput, canvasGroupIdentity } from "./canvas-group.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -349,6 +350,19 @@ async function executePrivateMcp(
     catch (error) { return canvasFailure(error); }
   }, input.request_id, { tool: "move_canvas_entities",
     ...(board_id === grant.boardId ? { identity: canvasReparentIdentity(board_id, actorId, input) } : {}),
+  }));
+
+  if (canWrite()) mcpServer.registerTool("group_canvas_entities", {
+    description: "Atomically group or ungroup selected versioned nodes/links in one folder. Supply a group ID, mode group (at least two targets) or ungroup, and stable request_id. Preserves other memberships and geometry; grouping is not a folder move.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: groupCanvasInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await groupCanvasEntities(db, board_id, actorId, input, { beforeWriteSubmit })); }
+    catch (error) { return canvasFailure(error); }
+  }, input.request_id, { tool: "group_canvas_entities",
+    ...(board_id === grant.boardId ? { identity: canvasGroupIdentity(board_id, actorId, input) } : {}),
   }));
 
   if (canWrite()) mcpServer.registerTool("link_notes", {

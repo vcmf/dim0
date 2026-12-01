@@ -218,3 +218,11 @@ export function createJazzLink(boardId: string, input: {
 }): Promise<JazzCanvasRecord> {
   return jsonRequest("link notes", "/create-link", { method: "POST", data: { board_id: boardId, ...input } })
 }
+
+/** Atomically change the existing per-entity group membership. */
+export function groupJazzCanvasEntities(boardId: string, input: {
+  entities: { entity_id: string; expected_version: number }[];
+  mode: "group" | "ungroup"; group_id: string; request_id: string;
+}) {
+  return jsonRequest("group entities", "/group", { method: "POST", data: { board_id: boardId, ...input } })
+}
