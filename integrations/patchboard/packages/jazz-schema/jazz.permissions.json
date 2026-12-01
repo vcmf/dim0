@@ -2,7 +2,7 @@
   "$schema": "https://jazz.tools/schemas/jazz.permissions.v1.json",
   "$generated": {
     "by": "jazz-tools generate from schema.ts — edit the TypeScript, not this file",
-    "sha256": "69efceb83ffe5f6f0825758e1652fefff7774b9bb2c263ae5159456f2da6bcbe"
+    "sha256": "ce42b8462e8d1ffd78af8be2b4298e75c7519ac6782b5336421482cd8c505cc5"
   },
   "tables": {
     "agentRuns": {
@@ -185,6 +185,12 @@
           "userId = session.user"
         ]
       }
+    },
+    "legacyCanvasNoteMigrations": {
+      "read": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
     },
     "mcpRequests": { "read": "false", "insert": "false", "update": "false", "delete": "false" },
     "proposals": {

@@ -112,7 +112,7 @@ function rawBackend(path,requestHost){
 async function startBackend(enabled=backendMode,sharing=sharingMode,mcp=mcpMode){
   backendMode=enabled;sharingMode=sharing;mcpMode=mcp;
   const profile={PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PERSISTENT_TEXT_CATALOG:enabled,PATCHBOARD_PERSISTENT_FILTERED_SHARING:sharing,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:mcp,PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:rowEditing&&enabled==="1"?"1":"0"};
-  backend=restoreRehearsal||rowEditing
+  backend=restoreRehearsal||rowEditing||assistant
     ?launch(process.execPath,["--import","tsx","src/private-demo.ts"],join(patchboard,"apps/server"),profile)
     :launch("pnpm",["--filter","@patchboard/server","exec","tsx","src/private-demo.ts"],patchboard,profile);
   for(let i=0;i<160;i++){
@@ -1221,7 +1221,41 @@ try{
     stage="typed assistant QA profile";
     await nativeTypedDataProof({board,owner,origin,authorize,connect,success,api});
   }else if(assistant){
-    await nativeAssistantProof({board,owner,viewer:await account("Assistant Viewer"),origin,authorize,connect,success,api});
+    stage="legacy compatibility and stopped-store migration";
+    const nativeLegacy=await api(op,"note",{board_id:board,text:"Legacy native note",request_id:randomUUID()});
+    assert.equal(nativeLegacy.status,201);
+    const legacyGrant=await authorize(owner,board,"board:read board:write","Legacy compatibility rehearsal");
+    const legacyClient=await connect(legacyGrant);
+    const request={board_id:board,text:"Legacy MCP note",request_id:randomUUID()};
+    const legacyMcp=success(await legacyClient.callTool({name:"create_note",arguments:request}));
+    const originalLegacy=success(await legacyClient.callTool({name:"read_board",arguments:{board_id:board}}));
+    assert.equal(originalLegacy.notes.length,2);
+    await legacyClient.close();
+    await op.goto("about:blank");
+    await stopClosedStore();
+    const migrate=(mode,hash)=> {
+      const result=execFileSync(process.execPath,["--import","tsx","src/legacy-note-migration-cli.ts",
+        mode,join(storeRoot,"jazz"),board,owner.identity.accountId,...(hash?[hash]:[])],
+        {cwd:join(patchboard,"apps/server"),env:{...process.env,SASHAI_LEGACY_MIGRATION_OFFLINE:"1"},encoding:"utf8"});
+      const report=result.split("\n").find(line=>line.startsWith("LEGACY_MIGRATION_REPORT "));
+      assert.ok(report,"Migration CLI report missing");
+      return JSON.parse(report.slice("LEGACY_MIGRATION_REPORT ".length));
+    };
+    const plan=migrate("plan");
+    assert.equal(plan.counts.create,2);assert.equal(plan.created,0);
+    const imported=migrate("apply",plan.planHash);
+    assert.equal(imported.created,2);assert.equal(imported.collisions,0);
+    const replay=migrate("apply",migrate("plan").planHash);
+    assert.equal(replay.created,0);assert.equal(replay.counts.already_imported,2);
+    await startBackend();
+    const restarted=await connect(legacyGrant);
+    assert.deepEqual(success(await restarted.callTool({name:"create_note",arguments:request})),legacyMcp);
+    assert.deepEqual(success(await restarted.callTool({name:"read_board",arguments:{board_id:board}})),originalLegacy);
+    await restarted.close();
+    stage="native assistant parity and migrated note readback";
+    await nativeAssistantProof({board,owner,viewer:await account("Assistant Viewer"),origin,authorize,connect,success,api,
+      importedLegacyId:legacyMcp.note_id});
+    console.log("NATIVE_LEGACY_MIGRATION_PASS",JSON.stringify({legacyNativeAndMcpCreate:true,offlineCli:true,imported:2,secondRunDuplicates:0,originalReceiptReplay:true,exactNativeMcpReadback:true}));
   }else if(rowEditing){
     await runNativeRowEditing(board,owner,other,await account("Viewer"));
   }else if(passiveNote){
