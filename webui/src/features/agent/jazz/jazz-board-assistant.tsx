@@ -1,11 +1,22 @@
-import { useEffect, useRef, useState } from "react"
+import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
+import TextareaAutosize from "react-textarea-autosize"
+import { Button } from "@/components/ui/button"
+import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { DocumentFileIcon, ToolsMenuIcon, SparklesIcon, NotebookIcon, SchemaMapIcon, TreeMapIcon } from "@/components/icons"
+import { MarkdownView } from "@/components/markdown/markdown-view"
+import { ThinkingDots } from "@/components/animations/thinking-indicator"
+import { FloatingIslandView } from "@/features/board/components/flow/floating-assistant/floating-island-view"
+import { AnswerCardView } from "@/features/board/components/flow/floating-assistant/answer-card-view"
+import { CopilotSheetFrame } from "@/features/board/components/flow/copilot-sheet"
+import { CopyAnswer } from "../components/chat/actions/copy-answer"
+import { UserMessage } from "../components/chat/user-message"
+import { cn } from "@/lib/utils"
 import { useCopy } from "@/i18n"
 import { getCanvasStoreRef } from "@/features/board/harness/canvas-store-ref"
 import { useBoardAppStore } from "@/features/board/harness/store/board-app-store"
 import { describeJazzBoard } from "@/features/board/jazz/jazz-canvas-api"
 import { currentJazzIdentity } from "@/features/board/jazz/jazz-auth-client"
 import { SendButton } from "../components/chat/send-button"
-import { floatingAssistantFrame } from "../components/chat/floating-assistant-frame"
 import { ByokLlmClient, type ByokProvider } from "../engine/byok-client"
 import { runAgent } from "../engine/agent-loop"
 import type { ChatMessage } from "../types/chat"
@@ -29,6 +40,14 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
   const [notice, setNotice] = useState("")
   const [pending, setPending] = useState(false)
   const [settings, setSettings] = useState(false)
+  const [dismissedMessageId, setDismissedMessageId] = useState<string | null>(null)
+  const canEdit = useBoardAppStore(s => s.canEdit)
+  const setChromeDialog = useBoardAppStore(s => s.setChromeDialog)
+  const selected = useSyncExternalStore(
+    cb => getCanvasStoreRef()?.subscribe("selection", cb) ?? (() => undefined),
+    () => getCanvasStoreRef()?.getSelection().length ?? 0,
+    () => 0,
+  )
   const [provider, setProvider] = useState<ByokProvider>("openai")
   const [model, setModel] = useState("")
   const [key, setKey] = useState("")
@@ -125,7 +144,6 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     setNotice("")
     setPartial("")
     setSettings(false)
-    setOpen(true)
     try {
       const verifyAccount = async () => {
         checkScope()
@@ -209,46 +227,144 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     }
   }
 
-  return <section data-coachmark="ai-island" data-fit-edge="bottom" aria-label={t("Board assistant")}
-    className="absolute bottom-14 left-1/2 z-40 w-[min(34rem,calc(100%_-_2rem))] -translate-x-1/2">
-    <div className={floatingAssistantFrame(pending)}>
-      <div className="flex items-center justify-between gap-2 px-3 py-1 text-sm">
-        <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>{t("Board assistant")}</button>
-        <button type="button" disabled={pending} aria-expanded={settings} onClick={() => setSettings(!settings)}>{t("Model settings")}</button>
-      </div>
-      {settings && <div className="grid gap-2 p-3 text-sm">
-        <select aria-label={t("Provider")} value={provider} onChange={e => { setProvider(e.target.value as ByokProvider); setKey(""); setModel("") }}>
-          <option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option>
-        </select>
-        <input aria-label={t("Model ID")} placeholder={t("Model ID")} value={model} onChange={e => setModel(e.target.value)} />
-        <input type="password" autoComplete="off" aria-label={t("Provider API key")} placeholder={t("Provider API key")}
-          value={key} onChange={e => setKey(e.target.value)} />
-        {typedData.sharedView && <label className="grid gap-1">
-          {t("Shared view link (not sent to model)")}
-          <input type="password" autoComplete="off" aria-label={t("Shared view link (not sent to model)")}
-            value={viewLink} onChange={e => setViewLink(e.target.value)} />
-        </label>}
-      </div>}
-      {open && <div role="log" className="max-h-[36vh] space-y-2 overflow-y-auto px-3 text-sm">
-        {messages.map(m => <div key={m.id} className="whitespace-pre-wrap">
-          <p><strong>{t(m.role === "user" ? "You" : "Board assistant")}</strong> {m.content.markdown}</p>
-          {!!m.properties.reasoning?.reasoning.length && <details className="text-xs">
-            <summary>{t("Tool results")} ({m.properties.reasoning.reasoning.length})</summary>
-            {m.properties.reasoning.reasoning.map(step => step.type === "tool_call" &&
-              <pre key={step.id} className="max-h-40 overflow-auto whitespace-pre-wrap">{step.name}: {typeof step.output === "string" ? step.output : JSON.stringify(step.output)}</pre>)}
-          </details>}
-        </div>)}
-        {partial && <p className="whitespace-pre-wrap">{partial}</p>}
-      </div>}
-      <form className="flex items-center gap-2 p-2" onSubmit={e => { e.preventDefault(); void submit() }}>
-        <input aria-label={t("Ask this board")} placeholder={t("Ask this board")} value={prompt}
-          className="min-w-0 flex-1 bg-transparent px-2" onChange={e => setPrompt(e.target.value)} />
-        <SendButton type="submit" aria-label={t("Send")} loadingStatus={pending ? "loading" : "loaded"}
-          disabled={pending || !historyReady || !prompt.trim() || !model.trim() || !key.trim() || !role} />
-      </form>
-      {(notice || !model.trim() || !key.trim()) && <p role="status" className="px-3 pb-2 text-xs">
-        {t(notice || "Choose a provider and enter a model ID and key in Model settings.")}
-      </p>}
-    </div>
-  </section>
+  const ready = historyReady && !!role && !!model.trim() && !!key.trim()
+  const sendDisabled = pending || !ready || !prompt.trim()
+  const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+      event.preventDefault()
+      if (!sendDisabled) void submit()
+    }
+  }
+  const lastAssistant = [...messages].reverse().find(m => m.role === "assistant")
+  const precedingUser = lastAssistant && [...messages.slice(0, messages.indexOf(lastAssistant))].reverse().find(m => m.role === "user")
+  const settingsButton = <button type="button" disabled={pending}
+    aria-label={t("Model settings")} title={t(ready ? "Model settings" : "Set a model key to start")}
+    onClick={() => setSettings(true)}
+    className={cn("shrink-0 rounded-lg p-1.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-secondary-foreground/30",
+      ready ? "text-muted-foreground border border-transparent hover:border-border hover:bg-accent" :
+        "text-secondary-foreground ring-2 ring-secondary-foreground/30 hover:bg-accent")}>
+    <ToolsMenuIcon className="size-4 shrink-0" />
+  </button>
+  const attachment = <button type="button" disabled={!canEdit || pending}
+    aria-label={t("Attach a document")} title={t("Attach a document")}
+    className="flex items-center justify-center rounded-md p-1.5 text-muted-foreground transition-colors hover:bg-accent hover:text-secondary-foreground disabled:opacity-40"
+    onClick={() => { setOpen(false); setChromeDialog("document-upload") }}>
+    <DocumentFileIcon className="size-4" strokeWidth={2} />
+  </button>
+  // The original response-action rail is retained. Only Copy is wired until
+  // native response transformations have their own typed operation contracts.
+  const responseActions = (text: string, compact = false) => <div className={cn("flex items-center gap-1", compact ? "flex-col" : "flex-row")}>
+    <CopyAnswer answer={text} compact={compact} />
+    {([{ label: "Notify", Icon: NotebookIcon }, { label: "Mapify", Icon: TreeMapIcon }, { label: "Schemify", Icon: SchemaMapIcon }]).map(({ label, Icon }) =>
+      <button key={label} type="button" disabled aria-label={t(label)} title={t("Not available in native chat yet")}
+        className={cn("flex items-center justify-center gap-2 rounded-md text-muted-foreground opacity-40", compact ? "size-8" : "text-xs p-1")}>
+        <Icon className="size-4 shrink-0" strokeWidth={2} />
+        {!compact && t(label)}
+      </button>)}
+  </div>
+  const progress = pending ? <div role="status" className="w-full px-3 pt-3">
+    <span className="inline-flex max-w-full items-center gap-1.5 rounded-full bg-secondary/40 px-3 py-1.5 font-mono text-xs text-muted-foreground">
+      {notice || t("Thinking")} <ThinkingDots />
+    </span>
+  </div> : null
+
+  return <>
+    {!open && <FloatingIslandView native
+      input={prompt} setInput={setPrompt} handleKeyDown={handleKeyDown}
+      isStreaming={pending} hasModel={ready} hasMessageContext={selected > 0}
+      hasActiveSurface={false} onOpenFullSheet={() => setOpen(true)}
+      progress={progress} attachment={attachment} settingsControl={settingsButton}
+      notice={!pending && notice ? t(notice) : undefined}
+      sendControl={<button type="button" aria-label={t("Send")} disabled={sendDisabled}
+        title={t("Send")} onClick={() => void submit()}
+        className="shrink-0 rounded-md px-1 text-sm font-mono text-muted-foreground/70 hover:text-foreground disabled:opacity-50">
+        ⌘↵
+      </button>}
+    />}
+    {!open && !pending && lastAssistant?.content.markdown.trim() && lastAssistant.id !== dismissedMessageId &&
+      <AnswerCardView native key={lastAssistant.id} messageId={lastAssistant.id}
+        text={lastAssistant.content.markdown} precedingUserPrompt={precedingUser?.content.markdown}
+        onOpenFullSheet={() => setOpen(true)} onDismiss={() => setDismissedMessageId(lastAssistant.id)}
+        actions={responseActions(lastAssistant.content.markdown, true)} />}
+    <CopilotSheetFrame native open={open} onOpenChange={setOpen}>
+      {open && <>
+        <div role="log" className="flex-1 min-h-0 overflow-y-auto scrollbar-thin px-4 sm:px-6 space-y-4 pb-4">
+          {messages.map(m => m.role === "user" ? <UserMessage key={m.id} message={m} isLatest={false} /> :
+            <div key={m.id} className="space-y-2 break-words">
+              {!!m.properties.reasoning?.reasoning.length && <details className="text-xs">
+                <summary>{t("Tool results")} ({m.properties.reasoning.reasoning.length})</summary>
+                {m.properties.reasoning.reasoning.map(step => step.type === "tool_call" &&
+                  <pre key={step.id} className="max-h-40 overflow-auto whitespace-pre-wrap">{step.name}: {typeof step.output === "string" ? step.output : JSON.stringify(step.output)}</pre>)}
+              </details>}
+              {m.content.markdown && <MarkdownView content={m.content.markdown} />}
+              {m.content.markdown && responseActions(m.content.markdown)}
+            </div>)}
+          {partial && <MarkdownView content={partial} isStreaming />}
+          {progress}
+        </div>
+        <div className="mt-auto px-4 pb-4">
+          <form onSubmit={e => { e.preventDefault(); if (!sendDisabled) void submit() }}
+            className="rounded-2xl relative flex flex-col text-card-foreground text-base p-3 gap-2 border bg-card backdrop-blur-md backdrop-saturate-150 supports-[backdrop-filter]:bg-card/70 shadow-md border-border focus-within:border-secondary-foreground/50 focus-within:ring-4 focus-within:ring-secondary-foreground/10">
+            <div className="flex items-start gap-2">
+              <span className="mt-1 shrink-0 rounded bg-secondary px-2 py-0.5 font-mono text-xs text-secondary-foreground">@board</span>
+              <TextareaAutosize aria-label={t("Ask this board")} placeholder={t(ready ? "Ask about this board, or give a task…" : "Set a model key to start")}
+                minRows={1} maxRows={15} disabled={!ready || pending} value={prompt}
+                onChange={e => setPrompt(e.target.value)} onKeyDown={handleKeyDown}
+                className="flex-1 min-w-0 resize-none border-none outline-none bg-transparent text-base" />
+            </div>
+            <div className="flex items-center justify-between gap-3">
+              <div className="flex items-center gap-1">{settingsButton}{attachment}</div>
+              <div className="flex items-center gap-2">
+                <span className="hidden select-none px-1 font-mono text-sm text-muted-foreground/70 sm:inline">⌘↵</span>
+                <SendButton type="submit" aria-label={t("Send")} loadingStatus={pending ? "loading" : "loaded"} disabled={sendDisabled} />
+              </div>
+            </div>
+          </form>
+          {notice && !pending && <p role="status" className="text-xs text-muted-foreground pt-2">{t(notice)}</p>}
+          <p className="p-2 text-center text-[11px] text-muted-foreground/80">{t("AI can make mistakes. Verify important details carefully.")}</p>
+        </div>
+      </>}
+    </CopilotSheetFrame>
+    <Dialog open={settings} onOpenChange={setSettings}>
+      <DialogContent className="w-[min(760px,calc(100vw-2rem))] max-w-none sm:max-w-none overflow-hidden rounded-2xl p-0 z-[70]">
+        <DialogTitle className="sr-only">{t("Model settings")}</DialogTitle>
+        <div className="flex flex-col sm:flex-row h-[min(560px,80vh)]">
+          <nav className="flex sm:w-44 shrink-0 flex-col border-r border-border bg-sidebar/60 p-2">
+            <div className="px-2 pb-2 pt-1 text-[11px] font-mono uppercase tracking-wider text-muted-foreground">{t("Model settings")}</div>
+            <div className="flex items-center gap-2 rounded-lg bg-secondary px-2.5 py-2 text-sm text-secondary-foreground">
+              <SparklesIcon className="size-4 shrink-0" />{t("Model providers")}
+              <span className={cn("ml-auto size-2 rounded-full", ready ? "bg-emerald-500" : "bg-red-500")} aria-label={t(ready ? "Model ready" : "Model not configured")} />
+            </div>
+          </nav>
+          <div className="flex-1 min-w-0 overflow-y-auto p-5 space-y-4">
+            <h2 className="font-semibold">{t("Model providers")}</h2>
+            <p className="text-sm text-muted-foreground">{t("Use a configured OpenAI or OpenRouter model.")}</p>
+            <div className="grid gap-3 text-sm">
+              <label className="grid gap-1">{t("Provider")}
+                <select aria-label={t("Provider")} className="rounded-lg border border-border bg-background px-2.5 py-2" value={provider}
+                  onChange={e => { setProvider(e.target.value as ByokProvider); setKey(""); setModel("") }}>
+                  <option value="openai">OpenAI</option><option value="openrouter">OpenRouter</option>
+                </select>
+              </label>
+              <label className="grid gap-1">{t("Model ID")}
+                <input aria-label={t("Model ID")} className="rounded-lg border border-border bg-background px-2.5 py-2" value={model}
+                  onChange={e => setModel(e.target.value)} placeholder={t("Model ID")} />
+              </label>
+              <label className="grid gap-1">{t("Provider API key")}
+                <input type="password" autoComplete="off" aria-label={t("Provider API key")} className="rounded-lg border border-border bg-background px-2.5 py-2"
+                  value={key} onChange={e => setKey(e.target.value)} placeholder={t("Provider API key")} />
+              </label>
+              {typedData.sharedView && <label className="grid gap-1">
+                {t("Shared view link (not sent to model)")}
+                <input type="password" autoComplete="off" aria-label={t("Shared view link (not sent to model)")}
+                  className="rounded-lg border border-border bg-background px-2.5 py-2" value={viewLink} onChange={e => setViewLink(e.target.value)} />
+              </label>}
+            </div>
+            <p className="text-xs text-muted-foreground">{t("Settings are kept for this board session.")}</p>
+            <Button onClick={() => setSettings(false)}>{t("Done")}</Button>
+          </div>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </>
 }
