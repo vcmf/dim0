@@ -1,3 +1,5 @@
+import { useCopy } from "@/i18n"
+import { useBoardAppStore } from "../store/board-app-store"
 import { cn } from "@/lib/utils"
 import { useCollabConnState } from "../canvas/collab-reconnect"
 
@@ -36,6 +38,17 @@ const STATUS_CLASS: Record<StatusKey, string> = {
  */
 export function HarnessCollabStatus() {
   const state = useCollabConnState()
+  return <CollabStatus state={state} />
+}
+
+/** Jazz snapshot transport status, independent of ephemeral peer awareness. */
+export function JazzCollabStatus() {
+  const state = useBoardAppStore(s=>s.jazzConnection)
+  return <CollabStatus state={state} />
+}
+
+function CollabStatus({state}:{state:StatusKey}) {
+  const {t}=useCopy()
   const label = STATUS_LABEL[state]
   if (!label) return null
   return (
@@ -47,7 +60,7 @@ export function HarnessCollabStatus() {
       aria-live="polite"
       role="status"
     >
-      {label}
+      {t(label)}
     </div>
   )
 }

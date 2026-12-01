@@ -118,14 +118,26 @@ export async function describeCanvasBoard(db:Db,boardId:string,actorId:string){
   return {board_id:board.id,title:board.title};
 }
 
-/** Read a bounded Jazz-backed board entity snapshot with verified membership. */
+/** Read the complete canonical snapshot; canvas hydration must never truncate the board. */
 export async function listCanvasEntities(
   db: Db, boardId: string, actorId: string,
 ): Promise<CanvasEntity[]> {
   await checkAccess(db, boardId, actorId, false);
-  const rows = await db.all(app.canvasEntities.where({ boardId }).limit(501));
-  if (rows.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit; use pagination");
+  const rows = await db.all(app.canvasEntities.where({ boardId }));
   return rows.map(projectCanvasEntity);
+}
+
+/** Bounded, deterministic entity pages for external and native assistant callers.
+ * Concurrent writes may shift offsets; the canvas uses the complete snapshot instead.
+ */
+export async function listCanvasEntityPage(db: Db, boardId: string, actorId: string,
+  offset = 0, limit = 100) {
+  await checkAccess(db, boardId, actorId, false);
+  if (!Number.isSafeInteger(offset) || offset < 0 || !Number.isInteger(limit) || limit < 1 || limit > 500)
+    throw new CanvasInvalid("Invalid canvas page");
+  const rows = await db.all(app.canvasEntities.where({ boardId }).orderBy("id", "asc").offset(offset).limit(limit+1));
+  return { board_id: boardId, entities: rows.slice(0,limit).map(projectCanvasEntity),
+    next_offset: rows.length > limit ? offset+limit : null };
 }
 
 /** Read one entity without exposing another board's IDs. */
@@ -176,8 +188,7 @@ export async function validateCanvasCreatePlacement(reader: Pick<Db, "one" | "al
   if (parentId) payload.parentId = parentId;
   if (!isCanvasFolder(kind, payload)) return;
   if (path.length >= folderLimits.maxDepth) throw new CanvasInvalid("Maximum folder depth reached");
-  const rows = await reader.all(app.canvasEntities.where({ boardId, kind: "node" }).limit(501));
-  if (rows.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+  const rows = await reader.all(app.canvasEntities.where({ boardId, kind: "node" }));
   const count = rows.filter(row => {
     const entity = projectCanvasEntity(row);
     const parent = entity.payload.parentId;
@@ -308,8 +319,7 @@ export async function deleteCanvasEntity(
     if (!entity || entity.boardId !== input.boardId) throw new CanvasPermissionDenied();
     if (entity.version !== input.expectedVersion) throw new CanvasConflict();
     if (isCanvasFolder(entity.kind, projectCanvasEntity(entity).payload)) {
-      const rows = await tx.all(app.canvasEntities.where({ boardId: input.boardId }).limit(501));
-      if (rows.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+      const rows = await tx.all(app.canvasEntities.where({ boardId: input.boardId }));
       const key = jazzCanvasStorageId(input.id);
       if (rows.some(row => {
         const parent = projectCanvasEntity(row).payload.parentId;
@@ -318,8 +328,7 @@ export async function deleteCanvasEntity(
       })) throw new CanvasHierarchyConflict("FOLDER_NOT_EMPTY");
     }
     if (entity.kind === "node") {
-      const links = await tx.all(app.canvasEntities.where({ boardId: input.boardId, kind: "link" }).limit(501));
-      if (links.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+      const links = await tx.all(app.canvasEntities.where({ boardId: input.boardId, kind: "link" }));
       const key = jazzCanvasStorageId(input.id);
       if (links.some(row => {
         const payload = projectCanvasEntity(row).payload;

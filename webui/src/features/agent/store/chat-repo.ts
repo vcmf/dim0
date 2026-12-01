@@ -81,6 +81,26 @@ export class ChatRepo {
   }
 
 
+  /** Merge a turn by message ID without deleting or reordering concurrent turns. */
+  async mergeMessages(chatUid: string, boardId: string, messages: ChatMessage[], now = Date.now()): Promise<ChatMessage[]> {
+    return this.engine.tx(["chat_messages", "chats"], async (t) => {
+      const current = (await t.list<LocalMessage>("chat_messages", { range: messageRange(chatUid) })).sort((a,b) => a.order-b.order)
+      const byId = new Map(current.map(row => [row.id, row]))
+      let nextOrder = current.reduce((max,row)=>Math.max(max,row.order),-1)+1
+      for (const message of messages) {
+        const previous = byId.get(message.id)
+        const row = { ...message, chatUid, order: previous?.order ?? nextOrder++ }
+        await t.put<LocalMessage>("chat_messages", row)
+        byId.set(row.id, row)
+      }
+      const previous = await t.get<LocalChat>("chats", chatUid)
+      await t.put<LocalChat>("chats", { ...previous, id: chatUid, boardId,
+        createdAt: previous?.createdAt ?? now, updatedAt: now })
+      return [...byId.values()].sort((a,b) => a.order-b.order)
+    })
+  }
+
+
   /**
    * Store the rolling conversation summary + its refresh gate (turn index + approx
    * token count at derive time). No-op if the chat doesn't exist yet.

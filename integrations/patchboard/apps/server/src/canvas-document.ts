@@ -57,8 +57,7 @@ export async function writeCanvasDocument(db:Db,boardId:string,actorId:string,ra
     const previous=old?projectCanvasEntity(old):null;
     if(previous&&(previous.id!==input.id||previous.kind!=="node"||previous.payload.type!=="document"))
       throw new CanvasInvalid("Document replacement requires an existing document ID");
-    const rows=await t.all(app.canvasEntities.where({boardId,kind:"node"}).limit(501));
-    if(rows.length>500)throw new CanvasInvalid("Canvas exceeds snapshot limit");
+    const rows=await t.all(app.canvasEntities.where({boardId,kind:"node"}));
     if(rows.some(row=>row.id!==key&&projectCanvasEntity(row).payload.type==="document"&&titleOf(projectCanvasEntity(row).payload)===input.title))
       throw new CanvasInvalid("A document with this title already exists; replace its ID and version");
     const version=input.expected_version+1,documentVersion=(text?.version??0)+1;
@@ -105,10 +104,9 @@ export const docSearchInput=z.object({query:z.string().trim().min(1).max(200)}).
 export async function searchCanvasDocuments(db:Db,boardId:string,actorId:string,input:z.infer<typeof docSearchInput>){
   await checkAccess(db,boardId,actorId,false);
   const [texts,entities]=await Promise.all([
-    db.all(app.canvasDocumentTexts.where({boardId}).limit(501)),
-    db.all(app.canvasEntities.where({boardId,kind:"node"}).limit(501)),
+    db.all(app.canvasDocumentTexts.where({boardId})),
+    db.all(app.canvasEntities.where({boardId,kind:"node"})),
   ]);
-  if(texts.length>500||entities.length>500)throw new CanvasInvalid("Canvas exceeds snapshot limit");
   const byId=new Map(entities.map(row=>[row.id,projectCanvasEntity(row)]));
   const citations=new Map<string,{key:string;documentVersion:number;entityVersion:number}>();
   const chunks=texts.sort((a,b)=>a.id.localeCompare(b.id)).flatMap(text=>{

@@ -18,16 +18,19 @@ export const loadJazzChat = async (scope: JazzChatScope): Promise<ChatMessage[]>
 
 export const saveJazzChat = async (scope: JazzChatScope, messages: ChatMessage[]) => {
   const key = jazzChatKey(scope)
-  await (await getLocalStores()).chats.saveTranscript(key, key, messages)
+  return (await getLocalStores()).chats.mergeMessages(key, key, messages)
 }
 
-export function jazzTurnContext(boardId: string, rootId: string | null, selectedIds: readonly string[], boardTitle?: string): string {
-  return JSON.stringify({ board_id: boardId, board_title: boardTitle, current_folder: rootId, selected_entity_ids: [...new Set(selectedIds)] })
+export function jazzTurnContext(boardId: string, rootId: string | null, selectedIds: readonly string[], boardTitle?: string,
+  surface?: { nodeId: string; kind: string } | null): string {
+  return JSON.stringify({ board_id: boardId, board_title: boardTitle, current_folder: rootId,
+    active_page: surface ? { id: surface.nodeId, type: surface.kind } : null,
+    selected_entity_ids: [...new Set(selectedIds)] })
 }
 
 export function jazzMessage(scope: JazzChatScope, role: "user" | "assistant", text: string, context?: string): ChatMessage {
   return {
-    id: crypto.randomUUID(), role, chatUid: jazzChatKey(scope),
+    id: crypto.randomUUID(), role, chatUid: jazzChatKey(scope), createdAt: new Date().toISOString(),
     content: { markdown: text },
     properties: context ? { context: { type: "text", text: context } } : {},
   }

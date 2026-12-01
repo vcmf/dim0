@@ -1,4 +1,5 @@
 import { useEffect, useRef } from "react"
+import { jazzBreadcrumbItems, type JazzBreadcrumbItem } from "./jazz-breadcrumb-model"
 import type { CanvasStore } from "@canvas-harness/core"
 import type { BoardRole } from "@/features/board/api/get-board"
 import type { Graph } from "@/features/board/types/board"
@@ -21,6 +22,8 @@ import {
 type SyncCallbacks = {
   onRole: (role: BoardRole) => void
   onReady: () => void
+  onContents?: (items: JazzBreadcrumbItem[]) => void
+  onConnection?: (status: "connecting" | "live" | "reconnecting") => void
   onError: (message: string) => void
   onAccessRemoved: (status: 401 | 403) => void
 }
@@ -57,6 +60,8 @@ export function useJazzCanvasSync(
     const versions = new Map<string, JazzCanvasRecord>()
 
     callbacksRef.current.onRole(null)
+    callbacksRef.current.onContents?.([])
+    callbacksRef.current.onConnection?.("connecting")
 
     // Loss of CANONICAL READ access is final. Clear old private data before
     // navigating away; a rejected write alone may simply be a viewer action.
@@ -75,6 +80,8 @@ export function useJazzCanvasSync(
       }
       applyGraphToStore(store, empty, { mode: "replace" })
       callbacksRef.current.onRole(null)
+      callbacksRef.current.onContents?.([])
+      callbacksRef.current.onConnection?.("reconnecting")
       callbacksRef.current.onAccessRemoved(error.status)
       return true
     }
@@ -86,6 +93,7 @@ export function useJazzCanvasSync(
         .map(({ id, version }) => `${id}:${version}`).sort().join("|")
       if (hydrated && signature === appliedSignature) return
       const { notes, links } = splitJazzCanvasEntities(snapshot)
+      callbacksRef.current.onContents?.(jazzBreadcrumbItems(snapshot.entities))
       const inLayer = (item: Record<string, unknown>) =>
         (item.parentId ?? null) === rootId
       const scopedNotes = notes.filter(inLayer)
@@ -235,6 +243,8 @@ export function useJazzCanvasSync(
         // the canonical READ grant. Never paint a remote snapshot over a dirty
         // or conflicted draft, but do evict the board when access is withdrawn.
         const snapshot = await loadJazzCanvas(boardId)
+        if (disposed || accessClosed) return
+        callbacksRef.current.onConnection?.("live")
         if (!blocked && dirty.size === 0) {
           lastSnapshot = snapshot
           applySnapshot(snapshot)
@@ -242,6 +252,7 @@ export function useJazzCanvasSync(
         lastReadError = ""
       } catch (error) {
         if (closeRevokedBoard(error)) return
+        if (!disposed) callbacksRef.current.onConnection?.("reconnecting")
         const message = error instanceof Error ? error.message : "Jazz canvas unavailable"
         if (message !== lastReadError) callbacksRef.current.onError(message)
         lastReadError = message
@@ -255,7 +266,8 @@ export function useJazzCanvasSync(
     // Jazz Db.subscribe drives this authenticated SSE stream. Stream initial
     // events are full snapshots; on reconnection the same projection converges.
     const unsubscribe = subscribeJazzCanvas(boardId, (snapshot) => {
-      if (disposed) return
+      if (disposed || accessClosed) return
+      callbacksRef.current.onConnection?.("live")
       lastSnapshot = snapshot
       applySnapshot(snapshot)
     }, (error) => {

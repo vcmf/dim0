@@ -65,9 +65,15 @@ async function jsonRequest<T>(
   return response.json() as Promise<T>
 }
 
-/** Fetch a bounded Jazz snapshot for the current authenticated board. */
+/** Fetch a complete Jazz snapshot for the current authenticated board. */
 export function loadJazzCanvas(boardId: string): Promise<JazzCanvasSnapshot> {
   return jsonRequest("load", "?board_id=" + encodeURIComponent(boardId))
+}
+
+/** Page assistant reads through the same bounded service as external MCP. */
+export function listJazzCanvasEntityPage(boardId: string, offset = 0, limit = 100) {
+  return jsonRequest<{ board_id: string; entities: JazzCanvasRecord[]; next_offset: number | null }>(
+    "list entities", "/page?" + new URLSearchParams({ board_id: boardId, offset: String(offset), limit: String(limit) }))
 }
 
 /** Receive the authenticated Jazz live-query snapshots over a same-origin SSE bridge.
@@ -238,7 +244,7 @@ export function groupJazzCanvasEntities(boardId: string, input: {
 /** Preview or commit the shared versioned board layout. */
 export function arrangeJazzNotes(boardId: string, input: {
   entities: { entity_id: string; expected_version: number }[];
-  direction?: "auto" | "LR" | "RL" | "TB" | "BT"; request_id: string; preview?: boolean;
+  direction?: "auto" | "LR" | "RL" | "TB" | "BT"; request_id: string; preview?: boolean; placement?: "below_content";
 }) {
   return jsonRequest("arrange notes", "/arrange", { method: "POST", data: { board_id: boardId, ...input } })
 }

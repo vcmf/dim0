@@ -1,4 +1,5 @@
 import { useState } from "react"
+import { useCopy } from "@/i18n"
 import { AddIcon, CancelPlainIcon, CloudArrowUpIcon } from "@/components/icons"
 import { UNTITLED_LABEL } from "@/features/board/const"
 import type { BoardMeta } from "@/features/board/model"
@@ -28,6 +29,7 @@ export function LocalBoardCard({
   onEnableSync?: () => void
   syncing?: boolean
 }) {
+  const { t } = useCopy()
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(board.title)
   const [confirmingDelete, setConfirmingDelete] = useState(false)
@@ -45,12 +47,14 @@ export function LocalBoardCard({
     <>
     <div
       className="group relative w-64 h-60 flex flex-col justify-between gap-1 p-1 overflow-hidden rounded-xl bg-accent hover:bg-muted text-card-foreground border border-transparent hover:border-secondary-foreground hover:ring-2 hover:ring-secondary-foreground/50 shadow-md hover:shadow-lg transition-all cursor-pointer"
+      role="button" tabIndex={0} aria-label={board.title || UNTITLED_LABEL}
+      onKeyDown={e => { if (!editing && e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); onOpen() } }}
       onClick={() => !editing && onOpen()}
     >
       <button
         type="button"
-        aria-label="Delete board"
-        title="Delete board"
+        aria-label={t("Delete board")}
+        title={t("Delete board")}
         className="absolute right-2 top-2 z-10 hidden rounded-md bg-background/80 p-1 text-muted-foreground shadow-sm hover:text-destructive group-hover:block"
         onClick={(e) => {
           e.stopPropagation()
@@ -111,7 +115,7 @@ export function LocalBoardCard({
               e.stopPropagation()
               setEditing(true)
             }}
-            title="Double-click to rename"
+            title={t("Double-click to rename")}
           >
             {board.title || UNTITLED_LABEL}
           </h4>
@@ -145,13 +149,14 @@ export function LocalBoardCard({
 
 /** The "new local board" tile. */
 export function NewLocalBoardCard({ onClick }: { onClick: () => void }) {
+  const { t } = useCopy()
   return (
-    <div
+    <button type="button"
       className="w-64 h-60 flex flex-col items-center justify-center gap-1 p-1 overflow-hidden rounded-xl bg-transparent hover:bg-accent text-card-foreground border-2 border-dashed border-border hover:border-secondary-foreground hover:ring-2 hover:ring-secondary-foreground/10 shadow-none hover:shadow-sm transition-all cursor-pointer"
       onClick={onClick}
     >
       <AddIcon className="shrink-0 size-6 text-secondary-foreground" strokeWidth={2} />
-      <span className="font-medium text-sm text-secondary-foreground">New Board</span>
-    </div>
+      <span className="font-medium text-sm text-secondary-foreground">{t("New Board")}</span>
+    </button>
   )
 }

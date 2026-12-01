@@ -54,6 +54,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     if (turn > 0) {
       const result = JSON.parse(body.messages.at(-1).content)
       assert.ok(!result.error, JSON.stringify(result))
+      if (turn === 1) assert.deepEqual(result, await call("list_canvas_entities",{}))
       if (turn === 2) {
         assert.equal(result.payload.style.type, "ellipse")
         assert.equal(result.version, 1)

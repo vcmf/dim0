@@ -2,7 +2,7 @@ import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/ren
 import { z } from "zod"
 import {writeArtifactInput,connectorAnchorsInput,imageReferenceInput,inkStrokeInput} from "./artifact-tool-schemas"
 import { defineTool } from "../engine/types"
-import { createJazzArtifact, formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { createJazzArtifact, formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, listJazzCanvasEntityPage, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -108,14 +108,11 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "list_canvas_entities",
-      description: "List authorized board entities in all folders with IDs, titles and versions (500 maximum).",
-      parameters: z.object({}).strict(),
-      run: async () => {
+      description: "List authorized board entities in stable ID order. Continue with next_offset until null; concurrent writes can shift pages. Default 100, maximum 500 per page.",
+      parameters: z.object({ offset: z.number().int().nonnegative().safe().optional(), limit: z.number().int().min(1).max(500).optional() }).strict(),
+      run: async ({ offset, limit }) => {
         checkScope()
-        const { entities } = await loadJazzCanvas(boardId)
-        return entities.map(({ id, version, kind, payload }) => ({
-          id, version, kind, label: payload.label, parentId: payload.parentId ?? null,
-        }))
+        return listJazzCanvasEntityPage(boardId, offset, limit)
       },
     }),
     defineTool({
@@ -160,10 +157,11 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "arrange_notes",
-      description: "Arrange 2-60 selected versioned nodes in one folder. Shared Dagre/mind-map layout. Preview bounds without writing; commit with a stable request_id and current versions. Direction auto, LR, RL, TB or BT.",
+      description: "Arrange 2-60 selected versioned nodes in one folder. Shared Dagre/mind-map layout. Preview bounds without writing; commit with a stable request_id and current versions. Direction auto, LR, RL, TB or BT. Optional placement below_content puts the cluster below other nodes in the folder.",
       parameters: z.object({ entities: z.array(z.object({ entity_id: entityId,
         expected_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER - 1) }).strict()).min(2).max(60),
         direction: z.enum(["auto","LR","RL","TB","BT"]).default("auto"),
+        placement: z.literal("below_content").optional(),
         preview: z.boolean().default(false), request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
       run: async input => {
         checkScope()

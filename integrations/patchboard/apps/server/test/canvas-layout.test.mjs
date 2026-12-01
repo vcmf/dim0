@@ -69,5 +69,12 @@ test("shared layout previews then commits exact coordinates with atomic versions
     await assert.rejects(()=>run({...input,request_id:randomUUID()}),CanvasConflict);
     await assert.rejects(()=>run({...input,direction:"TB"}),CanvasPatchRequestConflict);
     assert.deepEqual(await reconcileTerminatedCanvasWriteLease(sql,db,lease.id,{workerTerminated:true}),{status:"PROVED_COMMITTED",settled:true});
+    const anchored={entities:targets([await note("D"),await note("E")]),direction:"TB",placement:"below_content",request_id:randomUUID(),preview:false};
+    const anchoredPreview=await run({...anchored,preview:true});
+    const anchoredReceipt=await run(anchored);
+    assert.deepEqual(anchoredReceipt.bounds,anchoredPreview.bounds);
+    assert.ok(anchoredReceipt.bounds.y>=receipt.bounds.y+receipt.bounds.h+80-1e-8);
+    assert.deepEqual(await run(anchored),{...anchoredReceipt,replayed:true});
+    await assert.rejects(()=>run({...anchored,placement:undefined}),CanvasPatchRequestConflict);
   }finally{sql.close();await server.close();await rm(path,{recursive:true,force:true});}
 });

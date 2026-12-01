@@ -55,8 +55,7 @@ export async function executeCanvasBatch<R extends Record<string, JsonValue>>(
     options.beforeWriteSubmit?.();
     const prior = await tx.one(app.canvasBatchReceipts.where({id:op.receiptId}));
     if (prior) return replay(prior);
-    const all = await tx.all(app.canvasEntities.where({boardId:op.boardId}).limit(501));
-    if (all.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+    const all = await tx.all(app.canvasEntities.where({boardId:op.boardId}));
     const rows = new Map(all.map(row=>[row.id,projectCanvasEntity(row)]));
     const selected = targets.map(target=>{
       const entity=rows.get(target.entity_id);

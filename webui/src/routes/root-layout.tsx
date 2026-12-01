@@ -3,6 +3,8 @@ import { resetSignedOutState } from "@/features/signin/reset-signed-out-state"
 import { Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar"
 import { AppSidebar } from "@/components/sidebar/app-sidebar"
+import { JazzWorkspaceSidebar } from "@/components/sidebar/jazz-workspace-sidebar"
+import { useCopy } from "@/i18n"
 import { SidebarLabel } from "@/components/sidebar/sidebar-label"
 import { ThemeProvider } from '@/components/theme-provider'
 import { Toaster } from '@/components/ui/sonner'
@@ -37,7 +39,9 @@ export function RootLayout() {
         <StyleDefaultsProvider>
           <JazzLocaleBootstrap active={!accountRoute} pathname={pathname} />
           <div className="relative h-dvh w-full overflow-hidden bg-background">
-            {accountRoute ? <><AuthBackground /><div className="absolute inset-0 grid place-items-center overflow-auto px-4"><Outlet /></div></> : <Outlet />}
+            {accountRoute ? <><AuthBackground /><div className="absolute inset-0 grid place-items-center overflow-auto px-4"><Outlet /></div></> :
+              (pathname === "/boards" || pathname.startsWith("/boards/") || pathname === "/settings" || pathname === "/settings/") ?
+                <JazzWorkspace pathname={pathname} /> : <Outlet />}
             <Toaster position="top-right" closeButton />
           </div>
         </StyleDefaultsProvider>
@@ -46,6 +50,24 @@ export function RootLayout() {
   }
 
   return <LegacyRootLayout pathname={pathname} />
+}
+
+/** Keep the same sidebar shell for Jazz routes without starting the legacy API. */
+function JazzWorkspace({ pathname }: { pathname: string }) {
+  const { t } = useCopy()
+  const presenting = useBoardAppStore(s=>s.presentationMode)
+  const [open,setOpen] = useState(false)
+  useEffect(() => { if (presenting) setOpen(false) },[presenting])
+  const isBoard = pathname.startsWith("/boards/")
+  return <SidebarProvider open={!presenting && open} onOpenChange={setOpen} className="h-dvh min-h-0 overflow-hidden">
+    {!presenting && <JazzWorkspaceSidebar />}
+    <SidebarInset className="min-w-0 overflow-hidden">
+      {!presenting && !isBoard && <div className="absolute left-3 top-3 z-40">
+        <SidebarTrigger aria-label={t("Toggle Sidebar")} />
+      </div>}
+      <div className="relative min-h-0 flex-1"><Outlet /></div>
+    </SidebarInset>
+  </SidebarProvider>
 }
 
 function LegacyRootLayout({ pathname }: { pathname: string }) {

@@ -9,7 +9,7 @@ import type { ParseClient } from "../engine/doc-parse"
  */
 export async function ingestJazzDocument(options: {
   boardId: string; rootId: string | null; file: File; position: {x:number;y:number};
-  parser: ParseClient | null; confirmReplace: (title:string) => boolean;
+  parser: ParseClient | null; confirmReplace: (title:string) => boolean | Promise<boolean>;
 }) {
   const {boardId,rootId,file,position,parser,confirmReplace}=options
   const identity=await currentJazzIdentity()
@@ -22,7 +22,7 @@ export async function ingestJazzDocument(options: {
     return entity.kind==="node" && entity.payload.type==="document" &&
       typeof label==="object" && label!==null && "markdown" in label && label.markdown===file.name
   })
-  if(existing&&!confirmReplace(file.name))return null
+  if(existing&&!(await confirmReplace(file.name)))return null
   let parsed:{markdown:string;pages:number}
   if(/\.(md|markdown|txt)$/i.test(file.name))parsed={markdown:await file.text(),pages:1}
   else if(/\.pdf$/i.test(file.name)||file.type==="application/pdf"){

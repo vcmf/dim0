@@ -57,6 +57,8 @@ import { NativeBoardDataControl } from "@/features/board/data/native-board-data"
 import { ShareButton } from "@/features/sharing/share-button"
 import { BoardKindBadge } from "@/features/board/components/board-kind-badge"
 import { BoardBreadcrumb } from "@/features/board/components/breadcrumb/board-breadcrumb"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { JazzBoardBreadcrumb } from "@/features/board/components/breadcrumb/jazz-board-breadcrumb"
 import { useBoardAppStore } from "../store/board-app-store"
 import { createBoardStore } from "../store/create-board-store"
 import { adaptEdgeColors, adaptNodeColors, applyColorsToEdgeStyle } from "../theme/color-adapter"
@@ -80,6 +82,8 @@ import { CUSTOM_NODE_TYPES } from "./custom-node-types"
 import { useLocalPresence } from "./use-local-presence"
 import { useWsCollab } from "./use-ws-collab"
 import { useBoardSyncV2 } from "./use-board-sync-v2"
+import { useJazzPresence } from "@/features/board/jazz/use-jazz-presence"
+import { JazzCollabStatus } from "../chrome/collab-status"
 import { useJazzCanvasSync } from "@/features/board/jazz/use-jazz-canvas-sync"
 import { useHistoryBatchIds } from "./use-history-batch-ids"
 import { browserAgentActiveFor, useSyncEngine } from "./use-sync-engine"
@@ -288,6 +292,8 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
   useDocNodeCascade(store, boardId ?? "", agentLocalIndexes && !jazzEnabled)
 
   useJazzCanvasSync(store, boardId, jazzEnabled, rootId ?? null, {
+    onContents: items => useBoardAppStore.getState().setJazzBreadcrumbItems(items),
+    onConnection: status => useBoardAppStore.getState().setJazzConnection(status),
     onRole: (role) => {
       if (role === null) {
         setReady(false)
@@ -356,6 +362,7 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
     setCanEdit(role === "owner" || role === "member")
   })
   useLocalPresence(store, wrapRef, ready)
+  useJazzPresence(store, boardId ?? null, rootId ?? null, jazzEnabled && ready)
 
   const { handleCreateDrag } = useCreateHandlers(store, boardId, rootId, styleMemory)
   // Recompute every render — NOT memoized on `styleMemory`. The memory
@@ -672,13 +679,13 @@ function HarnessCanvasInner({
   const jazzWeb = jazzMode && !isTauri()
   const boardActions = (
     <>
-      {canCollab && !jazzMode && <HarnessPeerChip />}
+      {canCollab && <HarnessPeerChip />}
       <HarnessReadonlyChip />
       {/* Local boards have no collab chrome, so surface an explicit
           "On device" badge so they're not mistaken for synced. */}
       {!canCollab && <BoardKindBadge kind="local-only" />}
       {jazzMode && !presenting && <JazzLogoutButton />}
-      {canCollab && !jazzMode && <HarnessCollabStatus />}
+      {canCollab && (jazzMode ? <JazzCollabStatus /> : <HarnessCollabStatus />)}
       {canCollab && jazzMode && <NativeBoardDataControl />}
       {canCollab && <ShareButton jazz={jazzMode} />}
     </>
@@ -733,7 +740,7 @@ function HarnessCanvasInner({
           )}
           {!presenting && <HarnessViewportControls />}
           <StyleSidebar />
-          {canCollab && !jazzMode && <RemoteCursors />}
+          {canCollab && <RemoteCursors />}
           <EmptyBoardCoachmarks ready={ready} />
         </>
       ) : viewMode === "files" ? (
@@ -745,14 +752,16 @@ function HarnessCanvasInner({
           below modal portals. Narrow windows put the scrollable tool tray
           on its own row rather than covering navigation or board actions. */}
       {jazzWeb ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-40">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]">
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
-            {!presenting && (
+            {!presenting && <>
+              <SidebarTrigger aria-label={t("Toggle Sidebar")} className="pointer-events-auto shrink-0" />
               <a href="/boards" className="pointer-events-auto rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">
                 ← {t("Boards")}
               </a>
-            )}
-            <div className="pointer-events-auto ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2">
+              <JazzBoardBreadcrumb className="pointer-events-auto min-w-0 flex-1 max-md:basis-32 xl:max-w-[calc(50%_-_27rem)]" />
+            </>}
+            <div className="pointer-events-auto ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 xl:max-w-[calc(50%_-_18rem)]">
               {boardActions}
             </div>
           </div>

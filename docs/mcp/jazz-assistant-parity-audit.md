@@ -46,7 +46,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | list_boards | Shared authorized board ID and title in native turn context | OAuth discovery is limited to the grant; no redundant model tool |
 | read_board | Canonical canvas read tools, not legacy shapes | Legacy collection migration/retirement decision required |
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
-| list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list intentionally projects metadata, exact get returns committed record |
+| list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; both list surfaces return the same committed record page (default 100, max 500, follow next_offset); exact get returns one committed record |
 | create_canvas_entity | Typed notes, slide frames, applets, folders, links, documents, image references and ink | Arbitrary payloads, other media and legacy executable formats remain external-only |
 | write_note | Shared Markdown, slide frames and validated declarative applet creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
 | write_canvas_artifact | Shared typed image reference and freehand ink creation | Canonical native payload, existing ink geometry engine, caller UUID, valid folder parent |

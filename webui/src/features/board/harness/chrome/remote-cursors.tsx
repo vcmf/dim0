@@ -26,6 +26,7 @@ export const RemoteCursors = memo(function RemoteCursors() {
         return (
           <div
             key={peer.clientId as unknown as string}
+            data-peer-cursor={peer.clientId}
             className="absolute"
             style={{
               left: 0,

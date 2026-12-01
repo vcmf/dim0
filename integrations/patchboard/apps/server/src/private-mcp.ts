@@ -30,7 +30,7 @@ import {
 } from "./board-service.ts";
 import { auth } from "./private-auth/auth.ts";
 import {
-  canvasEntityIdPattern, listCanvasEntities, getCanvasEntity, createCanvasEntity,
+  canvasEntityIdPattern, listCanvasEntityPage, getCanvasEntity, createCanvasEntity,
   updateCanvasEntity, deleteCanvasEntity,
   CanvasPermissionDenied, CanvasConflict, CanvasInvalid, CanvasHierarchyConflict, type CanvasPayload,
 } from "./canvas-entity-service.ts";
@@ -365,15 +365,14 @@ async function executePrivateMcp(
   });
 
   if (canRead()) mcpServer.registerTool("list_canvas_entities", {
-    description: "List up to 500 Dim0 board nodes and links stored in Jazz.",
+    description: "List authorized board entities in stable ID order. Continue with next_offset until null; concurrent writes can shift pages. Default 100, maximum 500 per page.",
     annotations: { readOnlyHint: true },
-    inputSchema: z.object({ board_id: boardId }).strict(),
-  }, async ({ board_id }) => {
+    inputSchema: z.object({ board_id: boardId, offset: z.number().int().nonnegative().safe().optional(), limit: z.number().int().min(1).max(500).optional() }).strict(),
+  }, async ({ board_id, offset, limit }) => {
     if (!admitted("board:read")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
     if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
     try {
-      const entities = await listCanvasEntities(db, grant.boardId, actorId);
-      return output({ board_id, entities });
+      return output(await listCanvasEntityPage(db, grant.boardId, actorId, offset, limit));
     } catch (error) { return canvasFailure(error); }
   });
 
@@ -414,7 +413,7 @@ async function executePrivateMcp(
   },input.request_id,{tool:"format_canvas_entity",...(board_id===grant.boardId?{identity:canvasFormatIdentity(board_id,actorId,input)}:{})}));
 
   if (canWrite()) mcpServer.registerTool("arrange_notes", {
-    description: "Arrange 2-60 selected versioned nodes in one folder using the shared Dagre/mind-map layout. Set preview=true to inspect bounds without writing; commit with a stable request_id and expected versions. Direction auto, LR, RL, TB or BT.",
+    description: "Arrange 2-60 selected versioned nodes in one folder using the shared Dagre/mind-map layout. Set preview=true to inspect bounds without writing; commit with a stable request_id and expected versions. Direction auto, LR, RL, TB or BT. Optional placement below_content puts the cluster below other nodes in the folder.",
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: arrangeNotesInput.extend({ board_id: boardId }),
   }, async ({ board_id, ...input }) => withWriteLease(async () => {

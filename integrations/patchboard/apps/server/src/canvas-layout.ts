@@ -9,6 +9,7 @@ import { batchTarget, batchRequestId, canonicalBatchTargets, canvasBatchIdentity
 export const arrangeNotesInput=z.object({
   entities:z.array(batchTarget).min(2).max(60),
   direction:z.enum(["auto","LR","RL","TB","BT"]).default("auto"),
+  placement:z.literal("below_content").optional(),
   request_id:batchRequestId,
   preview:z.boolean().default(false),
 }).strict();
@@ -17,7 +18,7 @@ const point=z.object({x:z.number().finite(),y:z.number().finite()}).strict();
 const bounds=point.extend({w:z.number().positive().finite(),h:z.number().positive().finite()}).strict();
 const results=z.array(batchEntityMetadata.extend({position:point,bounds}).strict()).min(2).max(60);
 type Projection=z.infer<typeof results>[number];
-const canonical=(input:Input)=>({entities:canonicalBatchTargets(input.entities),direction:input.direction});
+const canonical=(input:Input)=>({entities:canonicalBatchTargets(input.entities),direction:input.direction,...(input.placement?{placement:input.placement}:{})});
 export function canvasArrangeIdentity(boardId:string,actorId:string,input:Input){
   return canvasBatchIdentity("arrange_notes",boardId,actorId,input.request_id,canonical(input));
 }
@@ -51,7 +52,7 @@ function project(entity:CanvasEntity):Projection{
   return {id:entity.id,version:entity.version,updatedBy:entity.updatedBy,
     position:{x:g.x,y:g.y},bounds:{x:g.x+g.dx,y:g.y+g.dy,w:g.w,h:g.h}};
 }
-async function planLayout(rows:ReadonlyMap<string,CanvasEntity>,selected:CanvasEntity[],direction:Input["direction"]){
+async function planLayout(rows:ReadonlyMap<string,CanvasEntity>,selected:CanvasEntity[],direction:Input["direction"],placement?:Input["placement"]){
   const parent=selected[0]!.payload.parentId??null;
   if(selected.some(e=>e.kind!=="node"||(e.payload.parentId??null)!==parent))
     throw new CanvasInvalid("Arrange only nodes in the same folder");
@@ -71,10 +72,26 @@ async function planLayout(rows:ReadonlyMap<string,CanvasEntity>,selected:CanvasE
     dagrePositions(ids,edges,size,dir,DEFAULT_LAYOUT_SPACING,()=>new dagre.graphlib.Graph(),dagre.layout),direction);
   const oldCenter=bboxCenter(ids.map(id=>{const g=gs.get(id)!;return {x:g.x+g.dx,y:g.y+g.dy,w:g.w,h:g.h};}));
   const newCenter=bboxCenter(ids.map(id=>({...positions.get(id)!,w:gs.get(id)!.w,h:gs.get(id)!.h})));
+  let offset={x:oldCenter.x-newCenter.x,y:oldCenter.y-newCenter.y};
+  if(placement==="below_content"){
+    // Place the complete cluster below the latest authoritative folder bounds.
+    // Preview and commit use the same calculation; commit sees transaction rows.
+    const chosen=new Set(selected.map(entity=>entity.id));
+    let minX=Infinity,maxY=-Infinity;
+    for(const entity of rows.values()){
+      if(entity.kind!=="node"||chosen.has(entity.id)||(entity.payload.parentId??null)!==parent)continue;
+      const g=geometry(entity);
+      minX=Math.min(minX,g.x+g.dx);maxY=Math.max(maxY,g.y+g.dy+g.h);
+    }
+    const origin={x:Number.isFinite(minX)?minX:0,y:Number.isFinite(maxY)?maxY+80:0};
+    const left=Math.min(...ids.map(id=>positions.get(id)!.x));
+    const top=Math.min(...ids.map(id=>positions.get(id)!.y));
+    offset={x:origin.x-left,y:origin.y-top};
+  }
   const payloads=new Map<string,CanvasPayload>();
   for(const entity of selected){
     const g=gs.get(entity.id)!,p=positions.get(entity.id)!;
-    const position:XY={x:p.x+oldCenter.x-newCenter.x-g.dx,y:p.y+oldCenter.y-newCenter.y-g.dy};
+    const position:XY={x:p.x+offset.x-g.dx,y:p.y+offset.y-g.dy};
     if(!Number.isFinite(position.x)||!Number.isFinite(position.y))throw new CanvasInvalid("Invalid layout geometry");
     if(Math.abs(position.x-g.x)<1e-8&&Math.abs(position.y-g.y)<1e-8)continue;
     const properties=object(entity.payload.properties);
@@ -102,11 +119,11 @@ export async function arrangeCanvasNotes(db:Db,boardId:string,actorId:string,inp
       if(entity.version!==target.expected_version)throw new CanvasConflict();
       return entity;
     });
-    const planned=await planLayout(rows,selected,cmd.direction);
+    const planned=await planLayout(rows,selected,cmd.direction,cmd.placement);
     const entities=selected.map(entity=>project({...entity,payload:planned.payloads.get(jazzCanvasStorageId(entity.id))??entity.payload}));
     return {preview:true,entities,bounds:union(entities)};
   }
   const committed=await executeCanvasBatch(db,canvasArrangeIdentity(boardId,actorId,input),"arrange",
-    cmd.entities,results,(rows,selected)=>planLayout(rows,selected,cmd.direction),options);
+    cmd.entities,results,(rows,selected)=>planLayout(rows,selected,cmd.direction,cmd.placement),options);
   return {...committed,preview:false,bounds:union(committed.entities)};
 }

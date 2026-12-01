@@ -21,6 +21,7 @@ import {createJazz,sqlite} from "jazz-tools/backend";
 import {app} from "@patchboard/jazz-schema";
 import permissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import {chromium,expect} from "@playwright/test";
+import {uiRegressionProof} from "./helpers/ui-regression-proof.mjs";
 import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
 import {createBrowserDiagnostics,safeRequestPath} from "./helpers/browser-diagnostics.mjs";
@@ -31,8 +32,9 @@ const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
 const rowEditing=process.argv.includes("--row-editing");
 const assistant=process.argv.includes("--assistant");
+const uiRegressions=process.argv.includes("--ui-regressions");
 const typedAssistant=process.argv.includes("--assistant-typed-qa");
-const helium=(assistant||typedAssistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
+const helium=(uiRegressions||assistant||typedAssistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
 const persistentMcp=process.argv.includes("--persistent-mcp");
 const filteredSharing=process.argv.includes("--filtered-sharing");
 const patchboard=resolve(fileURLToPath(new URL("../../../",import.meta.url)));
@@ -1217,7 +1219,12 @@ try{
   }
   if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
-  if(typedAssistant){
+  if(uiRegressions){
+    stage="workspace UI regressions";
+    const results=await uiRegressionProof({board,owner,viewer:other,origin,authorize,connect,success,api,capture:async(name,page)=>page.screenshot({path:join(evidence,name+".png"),animations:"disabled"})});
+    await writeFile(join(evidence,"diagnostics","ui-regression-result.json"),JSON.stringify(results,null,2));
+    assert.equal(results.length,12);assert.ok(results.every(r=>r.status==="PASS"),JSON.stringify(results));
+  }else if(typedAssistant){
     stage="typed assistant QA profile";
     await nativeTypedDataProof({board,owner,origin,authorize,connect,success,api});
   }else if(assistant){
