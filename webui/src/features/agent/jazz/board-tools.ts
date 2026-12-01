@@ -1,3 +1,4 @@
+import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
 import { createDefaultNote } from "@/features/board/types/note"
@@ -10,6 +11,15 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 /** Bind the turn to one verified board/layer. Every write awaits a server commit. */
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
   const reads = [
+    defineTool({
+      name: "get_applet_state",
+      description: "Read a shared applet's runtime JSON and state version. The canvas entity has a separate version.",
+      parameters: z.object({ note_id: entityId }).strict(),
+      run: async ({ note_id }) => {
+        checkScope()
+        return readJazzAppletState(boardId, note_id)
+      },
+    }),
     defineTool({
       name: "list_canvas_entities",
       description: "List authorized board entities in all folders with IDs, titles and versions (500 maximum).",
@@ -34,6 +44,18 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name: "update_applet_state",
+      description: "Replace shared applet runtime state (16 KiB maximum). Read current state, preserve unrelated keys and supply its state version. On conflict read again.",
+      parameters: z.object({
+        note_id: entityId, expected_version: z.number().int().nonnegative(),
+        value: z.record(z.string(), z.unknown()),
+      }).strict(),
+      run: async ({ note_id, expected_version, value }) => {
+        checkScope()
+        return writeJazzAppletState(boardId, note_id, expected_version, value)
+      },
+    }),
     defineTool({
       name: "write_note",
       description: "Create a rectangle note in the current folder. Supply a fresh UUID, title, markdown and world coordinates. After an uncertain result read that ID before retrying.",
