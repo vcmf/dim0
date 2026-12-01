@@ -21,6 +21,11 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["search_notes",{query:"paired test"}],
   ]
   const peers = {learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  // Check BOTH discovered inventories. Explicitly track legacy/raw operations;
+  // an unexpected new MCP tool must acquire a native peer or a reviewed boundary.
+  const unpairedMcp = ["create_canvas_entity","create_note","list_boards","read_board","update_canvas_entity"]
+  assert.deepEqual([...externalTools].filter(name=>!Object.values(peers).includes(name)).sort(),unpairedMcp)
+  console.log("NATIVE_REVERSE_INVENTORY",JSON.stringify({paired:Object.keys(peers).length,unpairedMcp}))
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -523,6 +528,57 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(read.status,200)
   assert.equal(read.body.version,3)
   assert.equal(read.body.payload.label.markdown,"Renamed from MCP")
+  // Reloaded transcripts are per authenticated account and board, never provider settings.
+  // Reload can hit the same local Chromium asset retry failure as signup.
+  // Never use force-click or retry a mutation; recover the CSS before opening chat.
+  for(const tab of [page,viewer.page]){
+    const styled=()=>tab.evaluate(()=>{
+      const links=Array.from(document.querySelectorAll('link[rel="stylesheet"]'))
+      return links.some(link=>new URL(link.href).pathname.includes("/assets/index-")) &&
+        links.every(link=>{try{return !!link.sheet && link.sheet.cssRules.length>0}catch{return false}})
+    })
+    for(let attempt=0;attempt<2;attempt++){
+      try{await expect.poll(styled,{timeout:5000}).toBe(true);break}
+      catch(error){
+        if(attempt===1)throw error
+        console.log("BROWSER_RESUME_STYLESHEET_RETRY")
+        await tab.reload({waitUntil:"load"})
+      }
+    }
+  }
+  await page.getByRole("button",{name:"Board assistant",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Layout parity complete.",{timeout:15000})
+  await expect(page.getByRole("log")).toContainText("Applet source parity complete.")
+  await viewer.page.getByRole("button",{name:"Board assistant",exact:true}).click()
+  await expect(viewer.page.getByRole("log")).not.toContainText("Layout parity complete.")
+  await page.getByRole("button",{name:"Model settings",exact:true}).click()
+  await expect(page.getByLabel("Provider API key")).toHaveValue("")
+  await page.getByLabel("Model ID",{exact:true}).fill("fixture-model")
+  await page.getByLabel("Provider API key").fill("synthetic-test-key")
+  let resumed=0
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    const prior=model.messages.slice(0,-1).map(m=>m.content).join("\n")
+    if(resumed===0){
+      assert.match(prior,/Layout parity complete/)
+      assert.ok(prior.includes(layoutNodes[0].id),"prior tool result entity ID restored")
+      assert.match(prior,/ToolCall name="get_canvas_entity"/)
+      assert.ok(model.messages.at(-1).content.includes('"board_id":"'+board+'"'))
+      assert.match(model.messages.at(-1).content,/"current_folder":null/)
+      assert.match(model.messages.at(-1).content,/"selected_entity_ids":/)
+      assert.ok(!JSON.stringify(model.messages).includes("synthetic-test-key"))
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),layoutReverse)
+    }
+    const delta=resumed++===0?{tool_calls:[{index:0,id:"resume-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:layoutNodes[0].id})}}]}:{content:"Conversation resumed."}
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Read the first diagram node from our previous conversation")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Conversation resumed.",{timeout:30000})
+  assert.equal(resumed,2)
+  console.log("NATIVE_CHAT_RESUME_PASS",JSON.stringify({historyAfterReload:true,toolResultsRestored:true,accountIsolated:true,boardContext:true,keyNotPersisted:true,readbackMatches:true}))
   // Use real nested nodes to cross the server scan boundary.
   const folderId = randomUUID()
   const makeNode = (nodeId, overrides) => call("create_canvas_entity", {kind:"node",payload:{
