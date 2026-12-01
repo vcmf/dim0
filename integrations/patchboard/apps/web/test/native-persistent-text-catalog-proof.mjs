@@ -20,6 +20,7 @@ import {app} from "@patchboard/jazz-schema";
 import permissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import {chromium,expect} from "@playwright/test";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
+import {createBrowserDiagnostics,safeRequestPath} from "./helpers/browser-diagnostics.mjs";
 
 const restoreRehearsal=process.argv.includes("--restore");
 const presentation=process.argv.includes("--presentation");
@@ -36,6 +37,7 @@ let storeRoot=root;
 if(restoreRehearsal){storeRoot=join(root,"original");await mkdir(storeRoot,{mode:0o700});}
 const evidence=process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE ? resolve(process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE) : await mkdtemp(join(tmpdir(),"dim0-persistent-catalog-evidence-"));
 await mkdir(evidence,{recursive:true,mode:0o700});
+const diagnostics=await createBrowserDiagnostics(join(evidence,"diagnostics"));
 const freePort=()=>new Promise((yes,no)=>{
   const s=createServer().once("error",no);
   s.listen(0,"127.0.0.1",()=>{const port=s.address().port;s.close(()=>yes(port));});
@@ -127,30 +129,28 @@ const api=(page,path,data)=>page.evaluate(async({path,data})=>{
     ...(data===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)})});
   return {status:r.status,body:await r.json()};
 },{path,data});
-async function account(){
+async function account(role){
   const context=await browser.newContext({viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]});
   await context.route("**/*",route=>{
     const u=new URL(route.request().url());
     return u.origin===origin||["data:","blob:"].includes(u.protocol)?route.continue():route.abort();
   });
   const page=await context.newPage();page.setDefaultTimeout(30000);
-  page.on("pageerror",error=>console.error("LOCAL_BROWSER_ERROR",error.name,String(error.message).slice(0,150)));
-  page.on("response",r=>{const u=new URL(r.url());if(u.origin===origin && r.status()>=400)console.log("LOCAL_BROWSER_HTTP",r.status(),u.pathname);});
+  diagnostics.watch(page,role,origin);
+  page.on("pageerror",()=>console.error("LOCAL_BROWSER_ERROR",role));
+  page.on("response",r=>{const u=new URL(r.url());if(u.origin===origin && r.status()>=400)console.log("LOCAL_BROWSER_HTTP",r.status(),safeRequestPath(r.url()));});
   const cdp=await context.newCDPSession(page);await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
-  await page.goto(origin+"/signup",{waitUntil:"load"});
-  try{
-    // Require stylesheets to be actually available, not merely a fetched
-    // HTML/entry chunk; an unstyled page is not valid native UI evidence.
-    await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(link=>!!link.sheet)),{timeout:30000}).toBe(true);
-    await page.getByRole("button",{name:"Create account with passkey",exact:true}).click({timeout:30000});
-  }catch(error){
-    await page.screenshot({path:join(evidence,"initial-signup-debug.png")});
-    console.error("LOCAL_SIGNUP_DEBUG",JSON.stringify({path:new URL(page.url()).pathname,body:(await page.locator("body").innerText()).slice(0,400)}));
-    throw error;
-  }
-  await expect(page).toHaveURL(origin+"/boards",options);
-  const identity=(await api(page,"me")).body;assert.ok(identity.signedIn);
+  const signup=page.getByRole("button",{name:"Create account with passkey",exact:true});
+  await diagnostics.step(page,role+" signup: navigate to signup",null,()=>page.goto(origin+"/signup",{waitUntil:"load"}));
+  // An unstyled page is not valid native UI evidence.
+  await diagnostics.step(page,role+" signup: stylesheets ready",signup,()=>
+    expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(link=>!!link.sheet)),{timeout:30000}).toBe(true));
+  await diagnostics.step(page,role+" signup: click Create account with passkey",signup,()=>signup.click({timeout:30000}));
+  await diagnostics.step(page,role+" signup: wait for boards",signup,()=>expect(page).toHaveURL(origin+"/boards",options));
+  const identity=await diagnostics.step(page,role+" signup: verify signed-in identity",null,async()=>{
+    const result=(await api(page,"me")).body;assert.ok(result.signedIn);return result;
+  });
   return {context,page,identity};
 }
 async function stopClosedStore(){
@@ -734,13 +734,22 @@ async function runNativeRowEditing(board,owner,editor,viewer){
   console.log("NATIVE_ROW_CONFLICT_DRAFT_PASS");
   stage="row editing denied Viewer and downgraded Editor";
   assert.equal((await api(vp,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
-  await op.bringToFront();await op.keyboard.press("Escape");await op.getByRole("button",{name:"Share this board"}).click();
+  await diagnostics.step(op,"Owner downgrade Editor: bring board to front",null,()=>op.bringToFront());
+  await diagnostics.step(op,"Owner downgrade Editor: dismiss Data with Escape",null,()=>op.keyboard.press("Escape"));
+  const share=op.getByRole("button",{name:"Share this board"});
+  await diagnostics.step(op,"Owner downgrade Editor: click Share this board",share,()=>share.click());
   const role=op.getByRole("dialog").getByRole("listitem").filter({hasText:editor.identity.accountId.slice(0,8)}).getByRole("combobox");
-  await expect(role).toHaveValue("member",options);
-  op.once("dialog",x=>x.accept());
+  await diagnostics.step(op,"Owner downgrade Editor: confirm role selector is member",role,()=>expect(role).toHaveValue("member",options));
+  const confirmDowngrade=diagnostics.acceptNextDialog(op,"Owner downgrade Editor: accept confirmation dialog");
   const downgraded=op.waitForResponse(r=>r.url().endsWith("/members/role")&&r.request().method()==="POST");
-  await role.selectOption("viewer");assert.equal((await downgraded).status(),200);
-  assert.equal((await api(ep,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
+  // Observe the response promise immediately, even if the control itself times out.
+  void downgraded.catch(()=>{});
+  await diagnostics.step(op,"Owner downgrade Editor: select Viewer",role,()=>role.selectOption("viewer"));
+  await confirmDowngrade();
+  await diagnostics.step(op,"Owner downgrade Editor: verify role response",null,async()=>assert.equal((await downgraded).status(),200));
+  await diagnostics.step(ep,"Downgraded Editor: verify denied row write",null,async()=>{
+    assert.equal((await api(ep,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
+  });
   assert.deepEqual(await canonical(),after);
   await save("native-row-edit-trace",{recordId:row.recordId,firstVersion:1,editorVersion:2,winnerVersion:3,
     editorSaved:true,editorWriterConfirmed:true,restart,otherWriterConfirmed:true,conflictStatus:409,
@@ -1169,7 +1178,7 @@ let stage="startup";
 try{
   await execute("pnpm",["auth:migrate:private"],patchboard);
   await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
-  const owner=await account(),other=narrowChrome?null:await account(),op=owner.page,np=other?.page;
+  const owner=await account("Owner"),other=narrowChrome?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
   stage="create native board; default off";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
@@ -1188,10 +1197,10 @@ try{
   if(!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
   if(rowEditing){
-    await runNativeRowEditing(board,owner,other,await account());
+    await runNativeRowEditing(board,owner,other,await account("Viewer"));
   }else if(passiveNote){
     stage="three-client passive note";
-    await runPassiveNoteProof({owner,editor:other,viewer:await account(),board,origin,api,save,evidence,browser:helium?"installed Helium "+browser.version():browser.version()});
+    await runPassiveNoteProof({owner,editor:other,viewer:await account("Viewer"),board,origin,api,save,evidence,diagnostics,browser:helium?"installed Helium "+browser.version():browser.version()});
   }else if(narrowChrome){
     await runNarrowChrome(board,owner);
   }else if(restoreRehearsal){
@@ -1335,14 +1344,8 @@ try{
   console.log("PERSISTENT_TEXT_CATALOG_PASS",JSON.stringify({datasetId:created.datasetId,fieldId:created.fieldId,viewId:created.defaultViewId,recordId:row.recordId,counts:counts(after),identicalRowRetry:true,replayed:replay.replayed,denied,unsupported,off}));
   }
 }catch(error){
-  if(rowEditing){
-    for(const [i,ctx] of (browser?.contexts()??[]).entries())for(const [j,page] of ctx.pages().entries()){
-      await page.screenshot({path:join(evidence,"row-edit-failure-"+i+"-"+j+".png"),timeout:3000}).catch(()=>{});
-      console.error("ROW_EDIT_DEBUG",i,j,new URL(page.url()).pathname,(await page.locator("body").innerText({timeout:2000}).catch(()=>"")).slice(0,800));
-    }
-    console.error("ROW_EDIT_LOCATOR",String(error?.message??"").split("\n").slice(1,8).join("\n"));
-  }
-  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,error?.name??"Error",String(error?.message??"").split("\n")[0].replace(/https?:\/\/[^\s]+/g,"[URL]").replace(/[A-Za-z0-9_-]{43,}/g,"[REDACTED]"));
+  await diagnostics.failure(stage,error).catch(()=>console.error("BROWSER_DIAGNOSTIC_CAPTURE_FAILED",stage));
+  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,error?.name==="TimeoutError"?"TimeoutError":"Error");
   process.exitCode=1;
 }finally{
   for(const client of clientList)await client.close().catch(()=>{});

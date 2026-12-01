@@ -114,8 +114,14 @@ independent persisted-store verification of Editor attribution and receipt/event
 IDs (writer metadata is not exposed by the saved-view projection).
 It then exercises concurrent stale save and retained draft, explicit review
 without a write, Viewer denial, and denial after an Editor is downgraded.
-CI runs this rehearsal on headless Chromium; installed Helium is a separate
-operator acceptance run. The old QA patch
+CI runs this rehearsal and the passive-note rehearsal in separate, non-cancelling
+headless Chromium jobs with fresh fixtures. Both are merge gates for this change.
+Each job uploads its diagnostic-only directory even after a failure (seven-day
+retention): tested revision, named signup/downgrade steps, sanitized Playwright
+call logs, control state, masked screenshots, and bounded request path/status/
+timing metadata. Raw fixture stores, request bodies, headers, invitation
+credentials and unmasked screenshots are not uploaded. Installed Helium remains
+a separate operator acceptance run. The old QA patch
 route stays disabled. No public endpoint or production store is used.
 
 ## Optional persistent MCP table creation (#33)

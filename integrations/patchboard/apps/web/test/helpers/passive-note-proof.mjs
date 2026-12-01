@@ -4,7 +4,7 @@ import {expect} from "@playwright/test";
 
 // Three independently authenticated browser contexts, one genuine editor.
 // Requests are recorded without credentials, invitation links or headers.
-export async function runPassiveNoteProof({owner,editor,viewer,board,origin,api,save,evidence,browser}) {
+export async function runPassiveNoteProof({owner,editor,viewer,board,origin,api,save,evidence,diagnostics,browser}) {
   const people={owner,editor,viewer};
   const op=owner.page,ep=editor.page,vp=viewer.page;
   const url=origin+"/boards/"+board;
@@ -18,7 +18,7 @@ export async function runPassiveNoteProof({owner,editor,viewer,board,origin,api,
       const path=new URL(r.url()).pathname;
       if(r.method()!=="POST"||!/^\/patchboard-private\/api\/canvas\/(create|update|delete|patch)$/.test(path))return;
       const data=r.postDataJSON();
-      const entry={who,stage,path,at:new Date().toISOString(),id:data.entity_id??data.payload?.id,expectedVersion:data.expected_version,body:data.payload?.content?.markdown};
+      const entry={who,stage,path,at:new Date().toISOString(),id:data.entity_id??data.payload?.id,expectedVersion:data.expected_version};
       requests.set(r,entry);trace.push(entry);
     });
     page.on("response",r=>{const entry=requests.get(r.request());if(entry)entry.status=r.status();});
@@ -109,22 +109,30 @@ export async function runPassiveNoteProof({owner,editor,viewer,board,origin,api,
     assert.equal((await api(ep,"canvas/update",{...attempt,expected_version:note.version})).status,409);
     assert.deepEqual(await read(op),baseline);
     stage="downgrade editor";
-    await op.bringToFront();
-    await op.getByRole("button",{name:"Share this board"}).click();
+    await diagnostics.step(op,"Owner downgrade Editor: bring board to front",null,()=>op.bringToFront());
+    const share=op.getByRole("button",{name:"Share this board"});
+    await diagnostics.step(op,"Owner downgrade Editor: click Share this board",share,()=>share.click());
     const select=op.getByRole("dialog").getByRole("listitem").filter({hasText:editor.identity.accountId.slice(0,8)}).getByRole("combobox");
-    await expect(select).toHaveValue("member",options);
-    op.once("dialog",x=>x.accept());
+    await diagnostics.step(op,"Owner downgrade Editor: confirm role selector is member",select,()=>expect(select).toHaveValue("member",options));
+    const confirmDowngrade=diagnostics.acceptNextDialog(op,"Owner downgrade Editor: accept confirmation dialog");
     const changed=op.waitForResponse(r=>r.url().endsWith("/members/role")&&r.request().method()==="POST");
-    await select.selectOption("viewer");
-    assert.equal((await changed).status(),200);
-    await expect.poll(async()=>(await canvas(ep)).role,options).toBe("viewer");
-    await op.getByRole("dialog").getByRole("button",{name:"Close",exact:true}).click();
-    await open(ep);await visible(ep);
-    await expect(ep.getByRole("status",{name:"Board is read-only"})).toBeVisible(options);
-    await ep.getByRole("button",{name:title,exact:true}).click();
-    await expect(ep.getByPlaceholder("Untitled",{exact:true})).toHaveCount(0);
-    await ep.locator(".ProseMirror").dblclick({force:true});
-    await expect(ep.locator(".ProseMirror[contenteditable=true]")).toHaveCount(0);
+    // Observe the response promise immediately, even if the control itself times out.
+    void changed.catch(()=>{});
+    await diagnostics.step(op,"Owner downgrade Editor: select Viewer",select,()=>select.selectOption("viewer"));
+    await confirmDowngrade();
+    await diagnostics.step(op,"Owner downgrade Editor: verify role response",null,async()=>assert.equal((await changed).status(),200));
+    await diagnostics.step(ep,"Downgraded Editor: verify Viewer role",null,()=>expect.poll(async()=>(await canvas(ep)).role,options).toBe("viewer"));
+    const close=op.getByRole("dialog").getByRole("button",{name:"Close",exact:true});
+    await diagnostics.step(op,"Owner downgrade Editor: click Close",close,()=>close.click());
+    await diagnostics.step(ep,"Downgraded Editor: reopen board",null,()=>open(ep));
+    const noteTitle=ep.getByRole("button",{name:title,exact:true});
+    await diagnostics.step(ep,"Downgraded Editor: verify note is visible",noteTitle,()=>visible(ep));
+    await diagnostics.step(ep,"Downgraded Editor: verify read-only status",ep.getByRole("status",{name:"Board is read-only"}),()=>expect(ep.getByRole("status",{name:"Board is read-only"})).toBeVisible(options));
+    await diagnostics.step(ep,"Downgraded Editor: click note title",noteTitle,()=>noteTitle.click());
+    await diagnostics.step(ep,"Downgraded Editor: verify no title input",ep.getByPlaceholder("Untitled",{exact:true}),()=>expect(ep.getByPlaceholder("Untitled",{exact:true})).toHaveCount(0));
+    const noteBody=ep.locator(".ProseMirror");
+    await diagnostics.step(ep,"Downgraded Editor: double-click note body",noteBody,()=>noteBody.dblclick({force:true}));
+    await diagnostics.step(ep,"Downgraded Editor: verify body stays read-only",noteBody,()=>expect(ep.locator(".ProseMirror[contenteditable=true]")).toHaveCount(0));
     stage="deliberate denied control";
     assert.equal((await api(ep,"canvas/update",attempt)).status,403);
     await settle();
