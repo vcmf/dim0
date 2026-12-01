@@ -1,0 +1,66 @@
+import { z } from "zod"
+import { defineTool } from "../engine/types"
+import { createDefaultNote } from "@/features/board/types/note"
+import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, patchJazzCanvasLabel } from "@/features/board/jazz/jazz-canvas-api"
+
+
+const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)
+
+
+/** Bind the turn to one verified board/layer. Every write awaits a server commit. */
+export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
+  const reads = [
+    defineTool({
+      name: "list_canvas_entities",
+      description: "List authorized board entities in all folders with IDs, titles and versions (500 maximum).",
+      parameters: z.object({}).strict(),
+      run: async () => {
+        checkScope()
+        const { entities } = await loadJazzCanvas(boardId)
+        return entities.map(({ id, version, kind, payload }) => ({
+          id, version, kind, label: payload.label, parentId: payload.parentId ?? null,
+        }))
+      },
+    }),
+    defineTool({
+      name: "get_canvas_entity",
+      description: "Read a board entity by ID, including its content, writer and authoritative version.",
+      parameters: z.object({ entity_id: entityId }).strict(),
+      run: async ({ entity_id }) => {
+        checkScope()
+        return await getJazzCanvasEntity(boardId, entity_id) ?? { error: "Entity not found" }
+      },
+    }),
+  ]
+  if (!writable) return reads
+  return [...reads,
+    defineTool({
+      name: "write_note",
+      description: "Create a rectangle note in the current folder. Supply a fresh UUID, title, markdown and world coordinates. After an uncertain result read that ID before retrying.",
+      parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000), x: z.number(), y: z.number() }).strict(),
+      run: async ({ id, title, markdown, x, y }) => {
+        checkScope()
+        const note = createDefaultNote({ boardId })
+        note.id = id
+        note.label = { markdown: title }
+        note.content = { markdown }
+        if (rootId) note.parentId = rootId
+        note.properties.nodePosition.position = { x, y }
+        const result = await createJazzCanvasEntity(boardId, "node", note)
+        return { id: result.id, version: result.version, updatedBy: result.updatedBy }
+      },
+    }),
+    defineTool({
+      name: "edit_note",
+      description: "Rename a note. Use the version read from the board and reuse the request ID for retries of the identical change.",
+      parameters: z.object({
+        entity_id: entityId, expected_version: z.number().int().positive(),
+        request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), title: z.string().max(2000),
+      }).strict(),
+      run: async ({ entity_id, expected_version, request_id, title }) => {
+        checkScope()
+        return patchJazzCanvasLabel(boardId, entity_id, expected_version, request_id, title)
+      },
+    }),
+  ]
+}

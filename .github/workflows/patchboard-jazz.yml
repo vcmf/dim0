@@ -52,7 +52,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [passive-note, row-editing]
+        journey: [passive-note, row-editing, assistant-parity]
     defaults:
       run:
         working-directory: integrations/patchboard
