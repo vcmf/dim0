@@ -12,6 +12,7 @@ import { toLlmHistory } from "../local/chat-history"
 import { wrapWithMessageContext } from "../local/message-context"
 import { jazzChatKey, jazzChatScope, jazzMessage, jazzTurnContext, loadJazzChat, saveJazzChat, withJazzToolResult, type JazzChatScope } from "./jazz-chat-history"
 import { jazzBoardTools } from "./board-tools"
+import { discoverTypedData, disabledTypedData, jazzTypedDataTools, parseAssistantViewLink, type TypedDataCapabilities } from "./typed-data-tools"
 import { useToolConfirm } from "../engine/tool-confirm-store"
 
 
@@ -30,6 +31,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
   const [provider, setProvider] = useState<ByokProvider>("openai")
   const [model, setModel] = useState("")
   const [key, setKey] = useState("")
+  const [typedData, setTypedData] = useState<TypedDataCapabilities>(disabledTypedData)
+  const [viewLink, setViewLink] = useState("")
   const active = useRef(false)
   const alive = useRef(false)
   const account = useRef<JazzChatScope | null>(null)
@@ -39,7 +42,7 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     alive.current = true
     return () => {
       alive.current = false
-      if (useToolConfirm.getState().pending?.name === "delete_canvas_entity") useToolConfirm.getState().resolve("deny")
+      if (["delete_canvas_entity","create_table"].includes(useToolConfirm.getState().pending?.name ?? "")) useToolConfirm.getState().resolve("deny")
     }
   }, [])
 
@@ -51,6 +54,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     account.current = null
     setHistoryReady(false)
     setMessages([])
+    setViewLink("")
+    setTypedData(disabledTypedData)
     const restore = async () => {
       try {
         const identity = await currentJazzIdentity()
@@ -61,6 +66,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
         account.current = scope
         setMessages(stored)
         setHistoryReady(true)
+        const capabilities = await discoverTypedData(boardId).catch(() => disabledTypedData)
+        if (!cancelled && alive.current && generation.current === run) setTypedData(capabilities)
       } catch {
         if (!cancelled && alive.current && generation.current === run) setNotice("Unable to restore board conversation")
       }
@@ -81,6 +88,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
       setMessages([])
       setPartial("")
       setKey("")
+      setViewLink("")
+      setTypedData(disabledTypedData)
       setNotice("Reconnect the model for this account")
     }
     const onVisible = () => { void verifyVisibleAccount() }
@@ -125,6 +134,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
           setMessages([])
           setHistoryReady(false)
           setKey("")
+          setViewLink("")
+          setTypedData(disabledTypedData)
           setSettings(true)
           throw new Error("Account changed; reopen the board")
         }
@@ -133,7 +144,14 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
       await verifyAccount()
       const repoMessages = await loadJazzChat(conversation)
       checkScope()
-      const context = jazzTurnContext(boardId, scope.rootId, store.getSelection().map(String))
+      const capabilities = await discoverTypedData(boardId).catch(() => disabledTypedData)
+      checkScope()
+      setTypedData(capabilities)
+      const credential = capabilities.sharedView ? parseAssistantViewLink(viewLink, boardId) : undefined
+      // Only public IDs enter model context; the share link and token stay in this closure.
+      const currentContext = jazzTurnContext(boardId, scope.rootId, store.getSelection().map(String))
+      const context = credential ? JSON.stringify({ ...JSON.parse(currentContext),
+        shared_view: { dataset_id: credential.datasetId, view_id: credential.viewId } }) : currentContext
       const user = jazzMessage(conversation, "user", question, context)
       let assistant = jazzMessage(conversation, "assistant", "")
       const prefix = [...repoMessages, user]
@@ -147,7 +165,8 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
       await persist()
       setPrompt("")
       const llm = ByokLlmClient.fromConfig({ provider, apiKey: key.trim(), model: model.trim() })
-      const tools = jazzBoardTools(boardId, scope.rootId, writable, checkScope).map(tool => ({
+      const tools = [...jazzBoardTools(boardId, scope.rootId, writable, checkScope),
+        ...jazzTypedDataTools(boardId, capabilities, writable, checkScope, credential)].map(tool => ({
         ...tool, run: async (...args: Parameters<typeof tool.run>) => {
           await verifyAccount()
           return tool.run(...args)
@@ -201,6 +220,11 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
         <input aria-label={t("Model ID")} placeholder={t("Model ID")} value={model} onChange={e => setModel(e.target.value)} />
         <input type="password" autoComplete="off" aria-label={t("Provider API key")} placeholder={t("Provider API key")}
           value={key} onChange={e => setKey(e.target.value)} />
+        {typedData.sharedView && <label className="grid gap-1">
+          {t("Shared view link (not sent to model)")}
+          <input type="password" autoComplete="off" aria-label={t("Shared view link (not sent to model)")}
+            value={viewLink} onChange={e => setViewLink(e.target.value)} />
+        </label>}
       </div>}
       {open && <div role="log" className="max-h-[36vh] space-y-2 overflow-y-auto px-3 text-sm">
         {messages.map(m => <div key={m.id} className="whitespace-pre-wrap">
