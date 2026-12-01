@@ -1,5 +1,6 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
-import { createTypedCanvasNote, writeNoteInput } from "./canvas-note-create.ts";
+import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
+import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -287,6 +288,17 @@ async function executePrivateMcp(
   const canvasEntity = z.record(z.string(), z.unknown()).transform((value): CanvasPayload => value as CanvasPayload);
   const canvasId = z.string().regex(canvasEntityIdPattern);
 
+  if (canRead()) mcpServer.registerTool("navigate", {
+    description: "Inspect root or a folder UUID, or use up with explicit current_folder. Returns folder_id, breadcrumb and direct committed children. Supply the returned folder_id in later writes; no global cursor.",
+    annotations: { readOnlyHint: true },
+    inputSchema: navigateFolderInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => {
+    if (!admitted("board:read")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await navigateCanvasFolder(db, board_id, actorId, input)); }
+    catch (error) { return canvasFailure(error); }
+  });
+
   if (canRead()) mcpServer.registerTool("search_notes", {
     description: "Search note title, body or ID across folders. Continue with next_offset, even after an empty page, until null. Concurrent insertions/deletions can shift pages.",
     annotations: { readOnlyHint: true },
@@ -322,6 +334,17 @@ async function executePrivateMcp(
       return output(await getCanvasEntity(db, board_id, actorId, entity_id));
     } catch (error) { return canvasFailure(error); }
   });
+
+  if (canWrite()) mcpServer.registerTool("create_folder", {
+    description: "Create a navigable folder with a fresh UUID, title and coordinates. Optional parent_id selects its parent folder; omit for root. Existing depth and per-layer limits apply.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: createFolderInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await createCanvasFolder(db, board_id, actorId, input)); }
+    catch (error) { return canvasFailure(error); }
+  }, undefined, { tool: "create_folder" }));
 
   if (canWrite()) mcpServer.registerTool("write_note", {
     description: "Create an ordinary Markdown note with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",

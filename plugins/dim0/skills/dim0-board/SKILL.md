@@ -34,6 +34,17 @@ For artifact types not covered by this typed contract, the existing
 `create_note`: it stores a different legacy note. Preserve the board scope,
 unique ID, and existing payload format.
 
+## Create and navigate nested folders
+
+Use `create_folder` with `board_id`, a fresh UUID `id`, `title`, `x`, `y`,
+and optional `parent_id` (omit or null for root). Existing native limits
+are two nested levels and ten folders per layer. Use `navigate` with
+`target: "root"` or the folder ID; for `target: "up"` supply the current
+folder ID as `current_folder`. This returns committed breadcrumbs and
+children. Use the returned `folder_id` explicitly in subsequent writes;
+MCP navigation never changes a global cursor or the user's on-screen view.
+An existing folder's deep link uses the board URL with `?root_id=<folder-id>`.
+
 ## Rename or edit a card without losing fields
 
 1. Locate the target with `list_canvas_entities` and read its entire record

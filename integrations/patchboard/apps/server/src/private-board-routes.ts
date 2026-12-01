@@ -1,5 +1,6 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
-import { createTypedCanvasNote, writeNoteInput } from "./canvas-note-create.ts";
+import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
+import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -427,6 +428,10 @@ export async function privateBoardRequest(
       const role = await canvasBoardRole(db, boardId, accountId);
       return json({ board_id: boardId, role, entities: await listCanvasEntities(db, boardId, accountId) });
     }
+    if (pathname === "/patchboard-private/api/canvas/navigate" && request.method === "POST") {
+      const { board_id, ...input } = navigateFolderInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 4096));
+      return json(await navigateCanvasFolder(db, board_id, accountId, input));
+    }
     if (pathname === "/patchboard-private/api/canvas/search" && request.method === "POST") {
       const input = searchInput.parse(await safeJson(request, 4096));
       return json(await searchCanvasNotes(db, accountId, input));
@@ -595,6 +600,10 @@ export async function privateBoardRequest(
         expectedVersion:parsed.expected_version,
         requestId:parsed.request_id,set:parsed.set
       }));
+    }
+    if (pathname === "/patchboard-private/api/canvas/create-folder" && request.method === "POST") {
+      const { board_id, ...input } = createFolderInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 16_384));
+      return json(await createCanvasFolder(db, board_id, accountId, input), 201);
     }
     if (pathname === "/patchboard-private/api/canvas/write-note" && request.method === "POST") {
       const { board_id, ...input } = writeNoteInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 128_000));

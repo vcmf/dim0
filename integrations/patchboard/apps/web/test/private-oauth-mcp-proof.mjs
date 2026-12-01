@@ -368,7 +368,7 @@ try {
   try {
     await connectReader();
     const available = (await reader.listTools()).tools.map(t => t.name).sort();
-    assert.deepEqual(available, ["get_applet_state","get_canvas_entity","list_boards","list_canvas_entities","read_board",
+    assert.deepEqual(available, ["get_applet_state","get_canvas_entity","list_boards","list_canvas_entities","navigate","read_board",
       ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[]),"search_notes"], "read-only grant must hide write tools");
     const list = await reader.callTool({ name: "list_boards", arguments: {} });
     assert.equal(list.isError, undefined, JSON.stringify(list));
@@ -401,8 +401,8 @@ try {
   try {
     await connectWriter();
     assert.deepEqual((await writer.listTools()).tools.map(t => t.name).sort(),
-      ["create_canvas_entity", "create_note", "delete_canvas_entity", "get_applet_state",
-       "get_canvas_entity", "list_boards", "list_canvas_entities", "patch_canvas_entity",
+      ["create_canvas_entity", "create_folder", "create_note", "delete_canvas_entity", "get_applet_state",
+       "get_canvas_entity", "list_boards", "list_canvas_entities", "navigate", "patch_canvas_entity",
        ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1" ? ["patch_typed_record"] : []),
        "read_board", ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[]),
        "search_notes", "update_applet_state", "update_canvas_entity", "write_note"]);
@@ -511,11 +511,13 @@ try {
         ["read_board", { board_id: boardId }],
         ["list_canvas_entities", { board_id: boardId }],
         ["search_notes", { board_id: boardId, query: "Denied callback fixture" }],
+        ["navigate", { board_id: boardId, target: "root" }],
         ["get_canvas_entity", { board_id: boardId, entity_id: canvasId }],
         ["get_applet_state", { board_id: boardId, note_id: canvasId }],
         ["create_note", { board_id: boardId, text: "Denied callback fixture", request_id: randomUUID() }],
         ["create_canvas_entity", { board_id: boardId, kind: "node", payload: { ...baseEntity, id: randomUUID() } }],
         ["write_note", { board_id: boardId, id: randomUUID(), note_type: "sheet", title: "Denied", markdown: "Denied callback", x: 0, y: 0 }],
+        ["create_folder", { board_id: boardId, id: randomUUID(), title: "Denied folder", x: 0, y: 0 }],
         ["update_canvas_entity", { board_id: boardId, entity_id: canvasId, expected_version: 2,
           payload: { ...baseEntity, label: { markdown: "Denied callback update" } } }],
         ["patch_canvas_entity", { board_id: boardId, entity_id: canvasId, expected_version: 2,
