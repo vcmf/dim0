@@ -1,8 +1,8 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react"
 import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { NativeBoardData } from "./native-board-data"
-import { createTable, addRow, saveView } from "./catalog-api"
-import { listViews, ViewError, type OwnerView } from "./saved-view-api"
+import { createTable, addRow, saveView, patchRow } from "./catalog-api"
+import { listViews, ViewError, type OwnerView, type ViewPage } from "./saved-view-api"
 
 import { currentJazzIdentity } from "../jazz/jazz-auth-client"
 import { readCatalogIntent } from "./catalog-intent"
@@ -10,13 +10,17 @@ import { readCatalogIntent } from "./catalog-intent"
 vi.mock("../jazz/jazz-auth-client", () => ({ currentJazzIdentity: vi.fn() }))
 vi.mock("./catalog-api", async original => ({
   ...await original<typeof import("./catalog-api")>(),
-  createTable: vi.fn(), addRow: vi.fn(), saveView: vi.fn(),
+  createTable: vi.fn(), addRow: vi.fn(), saveView: vi.fn(), patchRow: vi.fn(),
 }))
 vi.mock("./saved-view-api", async original => ({
   ...await original<typeof import("./saved-view-api")>(),
   listViews: vi.fn(),
 }))
-vi.mock("./saved-view-grid", () => ({ SavedViewGrid: ({ view }: { view: OwnerView }) => <div role="region" aria-label={"Grid " + view.name}>Grid</div> }))
+vi.mock("./saved-view-grid", () => ({ SavedViewGrid: ({ view, onEdit }: {
+  view: OwnerView; onEdit?: (row: ViewPage["rows"][number]) => void
+}) => <div role="region" aria-label={"Grid " + view.name}>
+  Grid {onEdit && <button onClick={() => onEdit({ id: recordId, version: gridVersion, cells: { [fieldId]: gridValue } })}>Edit row</button>}
+</div> }))
 const boardId = "11111111-1111-4111-8111-111111111111"
 const datasetId = "22222222-2222-4222-8222-222222222222"
 const fieldId = "33333333-3333-4333-8333-333333333333"
@@ -24,6 +28,10 @@ const viewId = "44444444-4444-4444-8444-444444444444"
 const actorId = "55555555-5555-4555-8555-555555555555"
 const identity = { id: "fixture-owner-subject", accountId: actorId, name: "Owner" }
 const scope = { subjectId: identity.id, accountId: actorId, boardId }
+const recordId = "66666666-6666-4666-8666-666666666666"
+let gridVersion = 1
+let gridValue = "Original"
+const patch = vi.mocked(patchRow)
 const who = vi.mocked(currentJazzIdentity)
 const list = vi.mocked(listViews)
 const table = vi.mocked(createTable)
@@ -33,7 +41,7 @@ const view: OwnerView = { boardId: boardId, datasetId: datasetId, viewId: viewId
   datasetSchemaVersion: 1, singleTextTable: true, fields: [{ id: fieldId, name: "Title" }] }
 const created = { boardId: boardId, datasetId: datasetId, fieldId: fieldId, defaultViewId: viewId, schemaVersion: 1,
   receiptId: "receipt", eventId: "event", replayed: true }
-beforeEach(() => { sessionStorage.clear(); who.mockReset().mockResolvedValue(identity); list.mockReset(); table.mockReset(); row.mockReset(); save.mockReset() })
+beforeEach(() => { sessionStorage.clear(); who.mockReset().mockResolvedValue(identity); list.mockReset(); table.mockReset(); row.mockReset(); save.mockReset(); patch.mockReset(); gridVersion = 1; gridValue = "Original" })
 afterEach(() => { cleanup(); vi.restoreAllMocks(); sessionStorage.clear() })
 async function open() {
   render(<NativeBoardData boardId={boardId} />)
@@ -265,4 +273,106 @@ test("corrupt retry storage blocks new writes rather than treating it as empty",
   fireEvent.submit(screen.getByRole("form", { name: "Create text table" }))
   expect(table).not.toHaveBeenCalled()
   expect(sessionStorage.getItem(k)).toBe("{")
+})
+
+test("Editor can edit a typed row but cannot create tables, rows or views", async () => {
+  list.mockResolvedValue([view])
+  patch.mockResolvedValue({ boardId, datasetId, recordId, schemaVersion: 1, previousVersion: 1, version: 2,
+    updatedBy: actorId, cells: { [fieldId]: "Editor text" }, receiptId: "receipt", eventId: "event", replayed: false })
+  render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  click("Open saved view All rows")
+  expect(screen.queryByRole("button", { name: "Create table" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Add row" })).toBeNull()
+  expect(screen.queryByRole("button", { name: "Save view" })).toBeNull()
+  click("Edit row")
+  fill("Edit row Title", "Editor text")
+  click("Save row")
+  await screen.findByText("Row updated.")
+  expect(patch.mock.calls[0][0]).toMatchObject({ board_id: boardId, dataset_id: datasetId,
+    record_id: recordId, schema_version: 1, expected_version: 1, field_id: fieldId, value: "Editor text" })
+})
+
+test("stale row save keeps the draft and requires explicit review of the latest revision", async () => {
+  list.mockResolvedValue([view])
+  patch.mockRejectedValueOnce(new ViewError(409, "VERSION_CONFLICT"))
+  patch.mockResolvedValueOnce({ boardId, datasetId, recordId, schemaVersion: 1, previousVersion: 2, version: 3,
+    updatedBy: actorId, cells: { [fieldId]: "My draft" }, receiptId: "receipt", eventId: "event", replayed: false })
+  render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  click("Open saved view All rows")
+  click("Edit row")
+  fill("Edit row Title", "My draft")
+  gridVersion = 2
+  gridValue = "Other session saved"
+  click("Save row")
+  await screen.findByText(/Another session changed this row/)
+  expect((screen.getByRole("textbox", { name: "Edit row Title" }) as HTMLInputElement).value).toBe("My draft")
+  expect((screen.getByRole("button", { name: "Save row" }) as HTMLButtonElement).disabled).toBe(true)
+  expect(patch).toHaveBeenCalledTimes(1)
+  await act(async () => click("Edit row"))
+  expect(screen.getByText("Other session saved")).toBeTruthy()
+  expect((screen.getByRole("textbox", { name: "Edit row Title" }) as HTMLInputElement).value).toBe("My draft")
+  click("Save row")
+  await screen.findByText("Row updated.")
+  expect(patch.mock.calls[1][0]).toMatchObject({ expected_version: 2, value: "My draft" })
+  expect(patch.mock.calls[1][0].request_id).not.toBe(patch.mock.calls[0][0].request_id)
+})
+
+test("unknown row-edit outcome survives remount and retries the exact frozen request", async () => {
+  list.mockResolvedValue([view])
+  patch.mockRejectedValueOnce(new Error("lost reply"))
+  patch.mockResolvedValueOnce({ boardId, datasetId, recordId, schemaVersion: 1, previousVersion: 1, version: 2,
+    updatedBy: actorId, cells: { [fieldId]: "Retained edit" }, receiptId: "receipt", eventId: "event", replayed: true })
+  const mounted = render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  click("Open saved view All rows")
+  click("Edit row")
+  fill("Edit row Title", "Retained edit")
+  click("Save row")
+  await screen.findByText(/Commit outcome unconfirmed/)
+  expect(readCatalogIntent(scope)?.kind).toBe("row-edit")
+  mounted.unmount()
+  render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  const draft = await screen.findByRole("textbox", { name: "Edit row Title" }) as HTMLInputElement
+  expect(draft.value).toBe("Retained edit")
+  expect(draft.disabled).toBe(true)
+  click("Retry Save row")
+  await screen.findByText("Row updated.")
+  expect(patch.mock.calls[1][0]).toEqual(patch.mock.calls[0][0])
+  expect(readCatalogIntent(scope)).toBeNull()
+})
+
+test("an open row draft locks view switching across tables until save or cancel", async () => {
+  const otherView: OwnerView = { ...view, datasetId: "77777777-7777-4777-8777-777777777777",
+    viewId: "88888888-8888-4888-8888-888888888888", name: "Other rows", datasetName: "Other table" }
+  list.mockResolvedValue([view, otherView])
+  patch.mockResolvedValue({ boardId, datasetId, recordId, schemaVersion: 1, previousVersion: 1, version: 2,
+    updatedBy: actorId, cells: { [fieldId]: "Original table draft" }, receiptId: "receipt", eventId: "event", replayed: false })
+  render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  click("Open saved view All rows")
+  click("Edit row")
+  fill("Edit row Title", "Original table draft")
+  const other = screen.getByRole("button", { name: "Open saved view Other rows" }) as HTMLButtonElement
+  expect(other.disabled).toBe(true)
+  fireEvent.click(other)
+  expect(screen.getByRole("region", { name: "Grid All rows" })).toBeTruthy()
+  expect(screen.queryByRole("region", { name: "Grid Other rows" })).toBeNull()
+  expect((screen.getByRole("textbox", { name: "Edit row Title" }) as HTMLInputElement).value).toBe("Original table draft")
+  expect(patch).not.toHaveBeenCalled()
+  click("Save row")
+  await screen.findByText("Row updated.")
+  expect(patch.mock.calls[0][0]).toMatchObject({ dataset_id: datasetId, record_id: recordId, value: "Original table draft" })
+  expect(other.disabled).toBe(false)
+  click("Edit row")
+  fill("Edit row Title", "Discard this draft")
+  expect(other.disabled).toBe(true)
+  click("Cancel edit")
+  expect(other.disabled).toBe(false)
+  click("Open saved view Other rows")
+  expect(screen.getByRole("region", { name: "Grid Other rows" })).toBeTruthy()
+  expect(screen.queryByRole("form", { name: "Edit row" })).toBeNull()
+  expect(patch).toHaveBeenCalledTimes(1)
 })

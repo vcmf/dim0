@@ -5,12 +5,14 @@ on:
     paths:
       - 'integrations/patchboard/**'
       - 'webui/src/features/board/harness/node-types/sheet/**'
+      - 'webui/src/features/board/data/**'
       - '.github/workflows/patchboard-jazz.yml'
   push:
     branches: [main]
     paths:
       - 'integrations/patchboard/**'
       - 'webui/src/features/board/harness/node-types/sheet/**'
+      - 'webui/src/features/board/data/**'
       - '.github/workflows/patchboard-jazz.yml'
 
 permissions:
@@ -40,11 +42,57 @@ jobs:
       - run: pnpm verify
       - name: Verify complete generated schema and migration ancestry
         run: git diff --exit-code -- packages/jazz-schema/jazz.app.json packages/jazz-schema/jazz.generated.ts packages/jazz-schema/jazz.permissions.json packages/jazz-schema/private.permissions.json packages/jazz-schema/migrations
+
+  native-browser:
+    # Each journey owns a fresh checkout, browser, ports and persistent store.
+    # Do not cancel the other journey if one fails.
+    name: Native browser (${{ matrix.journey }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        journey: [passive-note, row-editing]
+    defaults:
+      run:
+        working-directory: integrations/patchboard
+    steps:
+      - uses: actions/checkout@v4
+      - name: Initialize diagnostic evidence
+        env:
+          PR_HEAD: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          evidence="$RUNNER_TEMP/native-browser-${{ matrix.journey }}"
+          mkdir -p "$evidence/diagnostics"
+          printf 'DIM0_PERSISTENT_CATALOG_EVIDENCE=%s\n' "$evidence" >> "$GITHUB_ENV"
+          git rev-parse HEAD > "$evidence/diagnostics/tested-sha.txt"
+          printf '%s\n' "$PR_HEAD" > "$evidence/diagnostics/pr-head.txt"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.11.2
+          package_json_file: integrations/patchboard/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: pnpm
+          cache-dependency-path: integrations/patchboard/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @patchboard/web exec playwright install --with-deps chromium
       - name: Install native board dependencies
         run: npm ci
         working-directory: webui
-      - name: Verify passive note clients never write
-        run: pnpm test:native:passive-note
+      - name: Verify sanitized diagnostic capture
+        run: pnpm --filter @patchboard/web exec node --test test/helpers/browser-diagnostics.test.mjs
+      - name: Run independent native browser rehearsal
+        run: pnpm test:native:${{ matrix.journey }}
+      - name: Upload sanitized browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-browser-${{ matrix.journey }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/native-browser-${{ matrix.journey }}/diagnostics/
+          if-no-files-found: error
+          retention-days: 7
 
   private-oauth:
     name: Private OAuth and MCP (QA typed slice = ${{ matrix.qa }})

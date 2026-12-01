@@ -20,12 +20,14 @@ import {app} from "@patchboard/jazz-schema";
 import permissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import {chromium,expect} from "@playwright/test";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
+import {createBrowserDiagnostics,safeRequestPath} from "./helpers/browser-diagnostics.mjs";
 
 const restoreRehearsal=process.argv.includes("--restore");
 const presentation=process.argv.includes("--presentation");
 const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
-const helium=(passiveNote||narrowChrome)&&process.argv.includes("--helium");
+const rowEditing=process.argv.includes("--row-editing");
+const helium=(passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
 const persistentMcp=process.argv.includes("--persistent-mcp");
 const filteredSharing=process.argv.includes("--filtered-sharing");
 const patchboard=resolve(fileURLToPath(new URL("../../../",import.meta.url)));
@@ -35,6 +37,7 @@ let storeRoot=root;
 if(restoreRehearsal){storeRoot=join(root,"original");await mkdir(storeRoot,{mode:0o700});}
 const evidence=process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE ? resolve(process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE) : await mkdtemp(join(tmpdir(),"dim0-persistent-catalog-evidence-"));
 await mkdir(evidence,{recursive:true,mode:0o700});
+const diagnostics=await createBrowserDiagnostics(join(evidence,"diagnostics"));
 const freePort=()=>new Promise((yes,no)=>{
   const s=createServer().once("error",no);
   s.listen(0,"127.0.0.1",()=>{const port=s.address().port;s.close(()=>yes(port));});
@@ -66,8 +69,8 @@ const tls=createHttpsServer({key:await readFile(key),cert:await readFile(cert)},
 await new Promise((yes,no)=>tls.once("error",no).listen(tlsPort,"127.0.0.1",yes));
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(PATCHBOARD_|DIM0_|BETTER_AUTH_|VITE_|JAZZ_|DATABASE_URL$|APP_PORT$|PORT$)/.test(k)));
 Object.assign(env,{CI:"1",PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PRIVATE_DEV:"0",PATCHBOARD_PRIVATE_ORIGIN:origin,
-  PATCHBOARD_PRIVATE_PORT:String(backendPort),PATCHBOARD_OAUTH_CI_RESTART:"0",PATCHBOARD_QA_TYPED_RECORD:"0",PATCHBOARD_QA_HTTPS_TEXT_TABLE:"0",PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0",PATCHBOARD_PERSISTENT_FILTERED_SHARING:"0",PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"0",PATCHBOARD_ACC051_INFLIGHT_QA:"0",
-  PATCHBOARD_PRIVATE_DIM0_ONLY:"1",VITE_DIM0_JAZZ_CANVAS:"1",VITE_DIM0_QA_NATIVE_SAVED_VIEW:"0",VITE_DIM0_QA_NATIVE_CATALOG_READONLY:"0",VITE_DIM0_PERSISTENT_TEXT_CATALOG:"1",VITE_DIM0_PERSISTENT_FILTERED_SHARING:"0",DIM0_JAZZ_PUBLIC_HOST:hostname,APP_PORT:String(uiPort),NODE_EXTRA_CA_CERTS:cert});
+  PATCHBOARD_PRIVATE_PORT:String(backendPort),PATCHBOARD_OAUTH_CI_RESTART:"0",PATCHBOARD_QA_TYPED_RECORD:"0",PATCHBOARD_QA_HTTPS_TEXT_TABLE:"0",PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0",PATCHBOARD_PERSISTENT_FILTERED_SHARING:"0",PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"0",PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:"0",PATCHBOARD_ACC051_INFLIGHT_QA:"0",
+  PATCHBOARD_PRIVATE_DIM0_ONLY:"1",VITE_DIM0_JAZZ_CANVAS:"1",VITE_DIM0_QA_NATIVE_SAVED_VIEW:"0",VITE_DIM0_QA_NATIVE_CATALOG_READONLY:"0",VITE_DIM0_PERSISTENT_TEXT_CATALOG:"1",VITE_DIM0_PERSISTENT_FILTERED_SHARING:"0",VITE_DIM0_PERSISTENT_NATIVE_ROW_EDITING:rowEditing?"1":"0",DIM0_JAZZ_PUBLIC_HOST:hostname,APP_PORT:String(uiPort),NODE_EXTRA_CA_CERTS:cert});
 const jobs=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function launch(command,args,cwd,extra={}){
@@ -102,8 +105,8 @@ function rawBackend(path,requestHost){
 }
 async function startBackend(enabled=backendMode,sharing=sharingMode,mcp=mcpMode){
   backendMode=enabled;sharingMode=sharing;mcpMode=mcp;
-  const profile={PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PERSISTENT_TEXT_CATALOG:enabled,PATCHBOARD_PERSISTENT_FILTERED_SHARING:sharing,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:mcp};
-  backend=restoreRehearsal
+  const profile={PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PERSISTENT_TEXT_CATALOG:enabled,PATCHBOARD_PERSISTENT_FILTERED_SHARING:sharing,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:mcp,PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:rowEditing&&enabled==="1"?"1":"0"};
+  backend=restoreRehearsal||rowEditing
     ?launch(process.execPath,["--import","tsx","src/private-demo.ts"],join(patchboard,"apps/server"),profile)
     :launch("pnpm",["--filter","@patchboard/server","exec","tsx","src/private-demo.ts"],patchboard,profile);
   for(let i=0;i<160;i++){
@@ -126,30 +129,28 @@ const api=(page,path,data)=>page.evaluate(async({path,data})=>{
     ...(data===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)})});
   return {status:r.status,body:await r.json()};
 },{path,data});
-async function account(){
+async function account(role){
   const context=await browser.newContext({viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]});
   await context.route("**/*",route=>{
     const u=new URL(route.request().url());
     return u.origin===origin||["data:","blob:"].includes(u.protocol)?route.continue():route.abort();
   });
   const page=await context.newPage();page.setDefaultTimeout(30000);
-  page.on("pageerror",error=>console.error("LOCAL_BROWSER_ERROR",error.name,String(error.message).slice(0,150)));
-  page.on("response",r=>{const u=new URL(r.url());if(u.origin===origin && r.status()>=400)console.log("LOCAL_BROWSER_HTTP",r.status(),u.pathname);});
+  diagnostics.watch(page,role,origin);
+  page.on("pageerror",()=>console.error("LOCAL_BROWSER_ERROR",role));
+  page.on("response",r=>{const u=new URL(r.url());if(u.origin===origin && r.status()>=400)console.log("LOCAL_BROWSER_HTTP",r.status(),safeRequestPath(r.url()));});
   const cdp=await context.newCDPSession(page);await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
-  await page.goto(origin+"/signup",{waitUntil:"load"});
-  try{
-    // Require stylesheets to be actually available, not merely a fetched
-    // HTML/entry chunk; an unstyled page is not valid native UI evidence.
-    await expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(link=>!!link.sheet)),{timeout:30000}).toBe(true);
-    await page.getByRole("button",{name:"Create account with passkey",exact:true}).click({timeout:30000});
-  }catch(error){
-    await page.screenshot({path:join(evidence,"initial-signup-debug.png")});
-    console.error("LOCAL_SIGNUP_DEBUG",JSON.stringify({path:new URL(page.url()).pathname,body:(await page.locator("body").innerText()).slice(0,400)}));
-    throw error;
-  }
-  await expect(page).toHaveURL(origin+"/boards",options);
-  const identity=(await api(page,"me")).body;assert.ok(identity.signedIn);
+  const signup=page.getByRole("button",{name:"Create account with passkey",exact:true});
+  await diagnostics.step(page,role+" signup: navigate to signup",null,()=>page.goto(origin+"/signup",{waitUntil:"load"}));
+  // An unstyled page is not valid native UI evidence.
+  await diagnostics.step(page,role+" signup: stylesheets ready",signup,()=>
+    expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(link=>!!link.sheet)),{timeout:30000}).toBe(true));
+  await diagnostics.step(page,role+" signup: click Create account with passkey",signup,()=>signup.click({timeout:30000}));
+  await diagnostics.step(page,role+" signup: wait for boards",signup,()=>expect(page).toHaveURL(origin+"/boards",options));
+  const identity=await diagnostics.step(page,role+" signup: verify signed-in identity",null,async()=>{
+    const result=(await api(page,"me")).body;assert.ok(result.signedIn);return result;
+  });
   return {context,page,identity};
 }
 async function stopClosedStore(){
@@ -159,7 +160,7 @@ async function stopClosedStore(){
   assert.equal(result,0,"Backend did not close cleanly; do not copy");
 }
 async function offline(action){
-  if(restoreRehearsal)await stopClosedStore();else await stop(backend);
+  if(restoreRehearsal||rowEditing)await stopClosedStore();else await stop(backend);
   process.env.JAZZ_APP_DIR=join(patchboard,"packages/jazz-schema");
   const jazz=await createJazz({app,permissions,store:sqlite({path:join(storeRoot,"jazz")}),authenticate:()=>null}).ready();
   try{await action(jazz.db);}finally{await jazz.close();}
@@ -582,6 +583,181 @@ async function runPersistentMcp(board,owner,other){
 }
 
 
+/** Three passkey sessions; exercise the real native editor and the same authority. */
+async function runNativeRowEditing(board,owner,editor,viewer){
+  const op=owner.page,ep=editor.page,vp=viewer.page,url=origin+"/boards/"+board;
+  const opened=async page=>{await page.bringToFront();await page.goto(url);await page.getByRole("button",{name:"Open board Data"}).click();};
+  const allRows=page=>page.getByRole("button",{name:"Open saved view All rows",exact:true});
+  const edit=page=>grid(page).getByRole("button",{name:"Edit row",exact:true});
+  const draft=page=>page.getByRole("textbox",{name:"Edit row Title",exact:true});
+  const submit=page=>page.getByRole("button",{name:"Save row",exact:true});
+  const patchResponse=page=>page.waitForResponse(r=>r.url().endsWith("/records/rows/patch")&&r.request().method()==="POST");
+  const people=[owner,editor,viewer];
+  assert.equal(new Set(people.map(p=>p.identity.accountId)).size,3);
+  stage="row editing owner creates primary text table and row";
+  await opened(op);
+  stage="row editing fill table name";
+  await op.getByLabel("Table name",{exact:true}).fill("Native row edit proof");
+  const create=op.waitForResponse(r=>r.url().endsWith("/records/tables/create")&&r.request().method()==="POST");
+  stage="row editing click create table";
+  await op.getByRole("button",{name:"Create table",exact:true}).click();
+  const createdResponse=await create;assert.equal(createdResponse.status(),201);
+  const created=await createdResponse.json();
+  stage="row editing fill initial row";
+  await op.getByLabel("New row Title",{exact:true}).fill("Original row");
+  const add=op.waitForResponse(r=>r.url().endsWith("/records/rows/create")&&r.request().method()==="POST");
+  stage="row editing click add row";
+  await op.getByRole("button",{name:"Add row",exact:true}).click();
+  const added=await add;assert.equal(added.status(),201);
+  const row=await added.json();
+  await expect(grid(op).getByRole("cell",{name:"Original row",exact:true})).toBeVisible(options);
+  const ref={board_id:board,dataset_id:created.datasetId,view_id:created.defaultViewId};
+  const payload={board_id:board,dataset_id:created.datasetId,record_id:row.recordId,
+    field_id:created.fieldId,schema_version:created.schemaVersion,expected_version:1,value:"Unauthorized",request_id:randomUUID()};
+  const canonical=async()=>{
+    const response=await api(op,"records/views/owner-query",{...ref,page_size:1});
+    assert.equal(response.status,200);assert.equal(response.body.rows.length,1);return response.body.rows[0];
+  };
+  await op.keyboard.press("Escape");
+  async function invite(person,role){
+    await op.bringToFront();await op.goto(url);await op.getByRole("button",{name:"Share this board"}).click();
+    const dialog=op.getByRole("dialog");
+    await dialog.getByRole("radio",{name:role==="editor"?"Edit":"View",exact:true}).click();
+    await dialog.getByRole("button",{name:"Create link",exact:true}).click();
+    const link=await dialog.getByLabel("Invitation link").inputValue();
+    assert.equal(new URL(link).origin,origin);
+    await dialog.getByRole("button",{name:"Close",exact:true}).click();
+    assert.equal((await api(person.page,"records/editable-views?board_id="+board)).status,403);
+    await person.page.bringToFront();await person.page.goto(link);
+    const review=person.page.getByRole("button",{name:"Review invitation",exact:true});
+    if(await review.isVisible())await review.click();
+    await person.page.getByRole("button",{name:"Accept invitation",exact:true}).click();
+    await expect(person.page).toHaveURL(url,options);
+    const identity=await api(person.page,"canvas?board_id="+board);
+    assert.equal(identity.body.role,role==="editor"?"member":"viewer");
+  }
+  stage="row editing direct board membership";
+  await invite(editor,"editor");await invite(viewer,"viewer");
+  await expect(vp.getByRole("button",{name:"Open board Data"})).toHaveCount(0,options);
+  assert.equal((await api(vp,"records/editable-views?board_id="+board)).status,403);
+  assert.equal((await api(vp,"records/editable-view-query",{...ref,page_size:1})).status,403);
+  assert.equal((await api(vp,"records/rows/patch",payload)).status,403);
+  assert.equal((await api(ep,"records/views?board_id="+board)).status,403);
+  assert.equal((await api(ep,"records/views/owner-query",{...ref,page_size:1})).status,403);
+  assert.equal((await api(op,"records/patch",{})).status,404);
+  assert.equal((await canonical()).version,1);
+
+  stage="Editor saves a valid native row change";
+  await opened(ep);await allRows(ep).click();
+  await expect(ep.getByRole("button",{name:"Create table",exact:true})).toHaveCount(0);
+  await expect(ep.getByRole("button",{name:"Add row",exact:true})).toHaveCount(0);
+  await expect(ep.getByRole("button",{name:"Save view",exact:true})).toHaveCount(0);
+  await edit(ep).click();await draft(ep).fill("Editor saved text");
+  const firstPatch=patchResponse(ep);await submit(ep).click();
+  const first=await firstPatch;assert.equal(first.status(),200);
+  const committed=await first.json();
+  assert.equal(committed.recordId,row.recordId);assert.equal(committed.previousVersion,1);
+  assert.equal(committed.version,2);assert.equal(committed.updatedBy,editor.identity.accountId);
+  await expect(ep.getByText("Row updated.",{exact:true})).toBeVisible(options);
+  await expect(grid(ep).getByRole("cell",{name:"Editor saved text",exact:true})).toBeVisible(options);
+  assert.equal((await canonical()).cells[created.fieldId],"Editor saved text");
+  await ep.screenshot({path:join(evidence,"native-row-editor-saved.png")});
+  console.log("NATIVE_ROW_EDITOR_SAVE_PASS");
+
+  // Check durability while the Editor is still the latest writer, before
+  // any Owner patch can conceal an attribution or persistence regression.
+  stage="Editor revision 2 survives same-store authority restart";
+  const beforeRestart=await canonical();
+  assert.equal(beforeRestart.id,row.recordId);assert.equal(beforeRestart.version,2);
+  assert.equal(beforeRestart.cells[created.fieldId],"Editor saved text");
+  const originalRoot=storeRoot,originalPid=backend.child.pid;
+  await ep.goto("about:blank");await vp.goto("about:blank");
+  // snapshot gracefully closes the old authority, opens the same durable
+  // Jazz store independently for read-only inspection, then starts a new
+  // authority. The ordinary Owner view deliberately omits writer metadata.
+  const persisted=await snapshot(board,op);
+  assert.equal(storeRoot,originalRoot);assert.notEqual(backend.child.pid,originalPid);
+  assert.equal(persisted.typedRecords.length,1);
+  const stored=persisted.typedRecords[0];
+  assert.equal(stored.id,row.recordId);assert.equal(stored.datasetId,created.datasetId);
+  assert.equal(stored.version,2);assert.equal(stored.updatedBy,editor.identity.accountId);
+  assert.equal(stored.cells[created.fieldId],"Editor saved text");
+  assert.ok(persisted.typedPatchReceipts.some(x=>x.id===committed.receiptId));
+  assert.ok(persisted.typedPatchEvents.some(x=>x.id===committed.eventId));
+  await opened(op);await allRows(op).click();
+  await expect(grid(op)).toHaveAttribute("data-dataset-id",created.datasetId,options);
+  await expect(grid(op).locator("[data-record-id]")).toHaveAttribute("data-record-id",row.recordId,options);
+  await expect(grid(op).getByRole("cell",{name:"Editor saved text",exact:true})).toBeVisible(options);
+  assert.deepEqual(await canonical(),beforeRestart);
+  await edit(op).click();
+  await expect(op.getByText("Saved value at revision 2",{exact:true})).toBeVisible(options);
+  await op.screenshot({path:join(evidence,"native-row-owner-after-restart.png")});
+  await op.getByRole("button",{name:"Cancel edit",exact:true}).click();
+  assert.deepEqual(await canonical(),beforeRestart,"Owner inspection must not mutate the row");
+  const restart={sameStore:true,oldAuthorityExited:true,newAuthority:true,
+    recordId:stored.id,datasetId:stored.datasetId,version:stored.version,
+    value:stored.cells[created.fieldId],writer:stored.updatedBy,editorAttributionPreserved:true,
+    receiptPreserved:true,eventPreserved:true,ownerNativeDataConfirmed:true};
+  await save("native-row-editor-restart-trace",restart);
+  console.log("NATIVE_ROW_EDITOR_RESTART_PASS");
+  await vp.goto(url);
+  await opened(ep);await allRows(ep).click();
+  await expect(grid(ep).getByRole("cell",{name:"Editor saved text",exact:true})).toBeVisible(options);
+
+  stage="two authenticated sessions conflict on the same row";
+  await edit(ep).click();await draft(ep).fill("Unsaved Editor draft");
+  await opened(op);await allRows(op).click();await edit(op).click();
+  await draft(op).fill("Owner concurrent change");
+  const secondPatch=patchResponse(op);await submit(op).click();
+  const second=await secondPatch;assert.equal(second.status(),200);
+  const winner=await second.json();
+  assert.equal(winner.previousVersion,2);assert.equal(winner.version,3);
+  assert.equal(winner.updatedBy,owner.identity.accountId);
+  await expect(grid(op).getByRole("cell",{name:"Owner concurrent change",exact:true})).toBeVisible(options);
+  await ep.bringToFront();const stalePatch=patchResponse(ep);await submit(ep).click();
+  const stale=await stalePatch;assert.equal(stale.status(),409);
+  assert.equal((await stale.json()).error,"VERSION_CONFLICT");
+  await expect(ep.getByText(/Another session changed this row/)).toBeVisible(options);
+  await expect(draft(ep)).toHaveValue("Unsaved Editor draft");
+  await expect(submit(ep)).toBeDisabled();
+  await expect(grid(ep).getByRole("cell",{name:"Owner concurrent change",exact:true})).toBeVisible(options);
+  const after=await canonical();
+  assert.equal(after.id,row.recordId);assert.equal(after.version,3);
+  assert.equal(after.cells[created.fieldId],"Owner concurrent change");
+  await ep.screenshot({path:join(evidence,"native-row-conflict-draft.png")});
+  await edit(ep).click();
+  await expect(draft(ep)).toHaveValue("Unsaved Editor draft");
+  await expect(submit(ep)).toBeEnabled(options);
+  await expect(ep.getByText("Saved value at revision 3",{exact:true})).toBeVisible(options);
+  assert.deepEqual(await canonical(),after,"review is not a write");
+  await ep.screenshot({path:join(evidence,"native-row-conflict-review.png")});
+  console.log("NATIVE_ROW_CONFLICT_DRAFT_PASS");
+  stage="row editing denied Viewer and downgraded Editor";
+  assert.equal((await api(vp,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
+  await diagnostics.step(op,"Owner downgrade Editor: bring board to front",null,()=>op.bringToFront());
+  await diagnostics.step(op,"Owner downgrade Editor: dismiss Data with Escape",null,()=>op.keyboard.press("Escape"));
+  const share=op.getByRole("button",{name:"Share this board"});
+  await diagnostics.step(op,"Owner downgrade Editor: click Share this board",share,()=>share.click());
+  const role=op.getByRole("dialog").getByRole("listitem").filter({hasText:editor.identity.accountId.slice(0,8)}).getByRole("combobox");
+  await diagnostics.step(op,"Owner downgrade Editor: confirm role selector is member",role,()=>expect(role).toHaveValue("member",options));
+  const confirmDowngrade=diagnostics.acceptNextDialog(op,"Owner downgrade Editor: accept confirmation dialog");
+  const downgraded=op.waitForResponse(r=>r.url().endsWith("/members/role")&&r.request().method()==="POST");
+  // Observe the response promise immediately, even if the control itself times out.
+  void downgraded.catch(()=>{});
+  await diagnostics.step(op,"Owner downgrade Editor: select Viewer",role,()=>role.selectOption("viewer"));
+  await confirmDowngrade();
+  await diagnostics.step(op,"Owner downgrade Editor: verify role response",null,async()=>assert.equal((await downgraded).status(),200));
+  await diagnostics.step(ep,"Downgraded Editor: verify denied row write",null,async()=>{
+    assert.equal((await api(ep,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
+  });
+  assert.deepEqual(await canonical(),after);
+  await save("native-row-edit-trace",{recordId:row.recordId,firstVersion:1,editorVersion:2,winnerVersion:3,
+    editorSaved:true,editorWriterConfirmed:true,restart,otherWriterConfirmed:true,conflictStatus:409,
+    otherValuePreserved:true,draftRetained:true,explicitReviewRequired:true,viewerDenied:403,downgradedDenied:403,
+    oldQaPatchDisabled:true,editorOwnerRoutesDenied:true,engine:browser.version()});
+  console.log("NATIVE_ROW_EDITING_PASS");
+}
+
 async function runNarrowChrome(board,owner){
   const page=owner.page, results=[];
   const hit=async(locator,atLeft=false)=>locator.evaluate((el,left)=>{
@@ -1001,8 +1177,8 @@ async function runRestoreRehearsal(board,owner,recipient){
 let stage="startup";
 try{
   await execute("pnpm",["auth:migrate:private"],patchboard);
-  await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
-  const owner=await account(),other=narrowChrome?null:await account(),op=owner.page,np=other?.page;
+  await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
+  const owner=await account("Owner"),other=narrowChrome?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
   stage="create native board; default off";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
@@ -1012,7 +1188,7 @@ try{
   const board=(await response.json()).board_id;
   await op.goto(origin+"/boards/"+board);
   await expect(op.getByRole("button",{name:"Share this board"})).toBeVisible(options);
-  if(!presentation&&!restoreRehearsal&&!narrowChrome&&!passiveNote){
+  if(!presentation&&!restoreRehearsal&&!narrowChrome&&!passiveNote&&!rowEditing){
   const create={board_id:board,request_id:randomUUID(),name:"Persistent table",primary_field_name:"Title",default_view_name:"All rows"};
   assert.equal((await api(op,"records/tables/create",create)).status,404);
   assert.equal((await api(op,"records/views?board_id="+board)).status,404);
@@ -1020,9 +1196,11 @@ try{
   }
   if(!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
-  if(passiveNote){
+  if(rowEditing){
+    await runNativeRowEditing(board,owner,other,await account("Viewer"));
+  }else if(passiveNote){
     stage="three-client passive note";
-    await runPassiveNoteProof({owner,editor:other,viewer:await account(),board,origin,api,save,evidence,browser:helium?"installed Helium "+browser.version():browser.version()});
+    await runPassiveNoteProof({owner,editor:other,viewer:await account("Viewer"),board,origin,api,save,evidence,diagnostics,browser:helium?"installed Helium "+browser.version():browser.version()});
   }else if(narrowChrome){
     await runNarrowChrome(board,owner);
   }else if(restoreRehearsal){
@@ -1166,7 +1344,8 @@ try{
   console.log("PERSISTENT_TEXT_CATALOG_PASS",JSON.stringify({datasetId:created.datasetId,fieldId:created.fieldId,viewId:created.defaultViewId,recordId:row.recordId,counts:counts(after),identicalRowRetry:true,replayed:replay.replayed,denied,unsupported,off}));
   }
 }catch(error){
-  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,error?.name??"Error",String(error?.message??"").split("\n")[0].replace(/https?:\/\/[^\s]+/g,"[URL]").replace(/[A-Za-z0-9_-]{43,}/g,"[REDACTED]"));
+  await diagnostics.failure(stage,error).catch(()=>console.error("BROWSER_DIAGNOSTIC_CAPTURE_FAILED",stage));
+  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,error?.name==="TimeoutError"?"TimeoutError":"Error");
   process.exitCode=1;
 }finally{
   for(const client of clientList)await client.close().catch(()=>{});

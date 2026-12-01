@@ -65,6 +65,14 @@ async function ownerOf(db:Pick<Db,"one">,boardId:string,actorId:string){
   const board=await db.one(app.boards.where({id:boardId}));
   if(!board || board.ownerId!==actorId)throw new TypedViewAccessDenied();
 }
+/** Direct native Owner or Editor only; never infer role from a share token. */
+async function editorOf(db:Pick<Db,"one">,boardId:string,actorId:string){
+  const board=await db.one(app.boards.where({id:boardId}));
+  if(!board)throw new TypedViewAccessDenied();
+  if(board.ownerId===actorId)return;
+  const member=await db.one(app.boardMembers.where({boardId,userId:actorId}));
+  if(member?.role!=="editor")throw new TypedViewAccessDenied();
+}
 async function validatedDefinition(
   reader:Pick<Db,"one"|"all">,boardId:string,datasetId:string,
   definition:SavedTypedViewDefinition
@@ -195,6 +203,8 @@ type ViewQuery=Readonly<{
   boardId:string;datasetId:string;viewId:string;shareToken?:string|undefined;
   /** Server-injected verified owner actor; never a user input. */
   ownerActorId?:string|undefined;
+  /** Server-injected direct member for the opt-in primary-text edit surface. */
+  editorActorId?:string|undefined;
   verifiedSubjectId:string;channel:"browser"|"mcp";
   pageSize:number;cursor?:string|undefined;recordId?:string|undefined;
   requestedFieldIds?:readonly string[]|undefined;
@@ -235,14 +245,19 @@ export async function querySavedTypedView(
     throw new TypedViewUnsupported("VIEW_INVALID_QUERY");
   // Do not read a Jazz record, field name, count or even view title until the
   // server-only revocable credential is authenticated and bound to its scope.
-  const ownerPreview=input.ownerActorId!==undefined;
+  const editorPreview=input.editorActorId!==undefined;
+  const nativeActor=input.ownerActorId??input.editorActorId;
+  const ownerPreview=nativeActor!==undefined;
+  const recheckNative=()=>editorPreview
+    ?editorOf(db,input.boardId,nativeActor!)
+    :ownerOf(db,input.boardId,nativeActor!);
   if(ownerPreview){
-    if(input.channel!=="browser"||input.shareToken||!uuid.test(input.ownerActorId!))
-      throw new TypedViewAccessDenied();
-    await ownerOf(db,input.boardId,input.ownerActorId!);
+    if(input.channel!=="browser"||input.shareToken||!uuid.test(nativeActor!)||
+      (editorPreview&&input.ownerActorId!==undefined))throw new TypedViewAccessDenied();
+    await recheckNative();
   }
   const share=ownerPreview
-    ?{id:"owner:"+input.ownerActorId!,view_id:input.viewId,
+    ?{id:(editorPreview?"editor:":"owner:")+nativeActor!,view_id:input.viewId,
       board_id:input.boardId,dataset_id:input.datasetId,
       creator_subject_id:input.verifiedSubjectId,token_hash:"",
       version:0,revoked_at_ms:null}
@@ -267,6 +282,10 @@ export async function querySavedTypedView(
     fields.find(f=>f.id===filter.fieldId)?.kind!=="text"||
     fields.find(f=>f.id===sort.fieldId)?.kind!=="text")
     throw new TypedViewUnsupported("VIEW_INVALID_DEFINITION");
+  if(editorPreview&&(dataset.state!=="active"||fields.length!==1||
+    fields[0]?.kind!=="text"||fields[0]?.primary!==true||
+    fields[0]?.computeFromFieldId!=null||allowed.length!==1||
+    allowed[0]!==fields[0]?.id))throw new TypedViewAccessDenied();
   const selected=input.requestedFieldIds===undefined?allowed:
     parseAllowed(input.requestedFieldIds);
   if(selected.some(id=>!allowed.includes(id)) ||
@@ -351,7 +370,7 @@ export async function querySavedTypedView(
     const cells=asObject(item.cells);
     const projected=Object.fromEntries(selected.map(id=>[id,cells[id]??null]));
     await recheckDefinition();
-    if(ownerPreview)await ownerOf(db,input.boardId,input.ownerActorId!);
+    if(ownerPreview)await recheckNative();
     const current=ownerPreview?share:shareByToken(sql,input.shareToken??"");
     if(!current||current.id!==share.id||current.version!==share.version||
       current.revoked_at_ms!==null)
@@ -386,7 +405,7 @@ export async function querySavedTypedView(
   // If definition or share was changed DURING Jazz reads, do not return
   // a stale projection, count or page under obsolete authorization.
   await recheckDefinition();
-  if(ownerPreview)await ownerOf(db,input.boardId,input.ownerActorId!);
+  if(ownerPreview)await recheckNative();
   const current=ownerPreview?share:shareByToken(sql,input.shareToken??"");
   if(!current||current.id!==share.id||current.version!==share.version||
     current.revoked_at_ms!==null)
@@ -402,7 +421,19 @@ export async function querySavedTypedView(
 export async function listOwnerSavedTypedViews(
   db:Db,input:Readonly<{boardId:string;actorId:string}>
 ){
-  await ownerOf(db,input.boardId,input.actorId);
+  return listNativeSavedTypedViews(db,input,false);
+}
+/** Only the persistent single-primary-text catalog is visible to Editors. */
+export async function listEditorSavedTypedViews(
+  db:Db,input:Readonly<{boardId:string;actorId:string}>
+){
+  return listNativeSavedTypedViews(db,input,true);
+}
+async function listNativeSavedTypedViews(
+  db:Db,input:Readonly<{boardId:string;actorId:string}>,editorOnly:boolean
+){
+  const authorize=()=>editorOnly?editorOf(db,input.boardId,input.actorId):ownerOf(db,input.boardId,input.actorId);
+  await authorize();
   const views=await db.all(app.typedViews.where({boardId:input.boardId}).limit(101));
   if(views.length>100)throw new TypedViewUnsupported("VIEW_LIST_LIMIT_100");
   const result=[];
@@ -420,19 +451,20 @@ export async function listOwnerSavedTypedViews(
       if(!row)throw new TypedViewUnsupported("VIEW_INVALID_FIELD");
       return {id:row.id,name:row.name};
     });
+    const singleTextTable=fields.length===1&&fields[0]?.boardId===input.boardId&&fields[0]?.kind==="text"&&
+        fields[0]?.primary===true&&fields[0]?.computeFromFieldId==null&&dataset.state==="active";
+    if(editorOnly&&(!singleTextTable||allowed.length!==1||allowed[0]!==fields[0]?.id))continue;
     result.push({
       viewId:view.id,boardId:view.boardId,datasetId:view.datasetId,
       viewVersion:view.definitionVersion,name:view.name,
       datasetName:dataset.name,datasetSchemaVersion:dataset.schemaVersion,
-      singleTextTable:fields.length===1&&fields[0]?.boardId===input.boardId&&fields[0]?.kind==="text"&&
-        fields[0]?.primary===true&&
-        fields[0]?.computeFromFieldId==null&&dataset.state==="active",
+      singleTextTable,
       fields:names,
       filter:{op:filter.op,fieldId:filter.fieldId,value:filter.value},
       sort:{fieldId:sort.fieldId,direction:sort.direction},
     });
   }
-  await ownerOf(db,input.boardId,input.actorId);
+  await authorize();
   return {views:result.sort((a,b)=>
     a.name.localeCompare(b.name)||a.viewId.localeCompare(b.viewId))};
 }

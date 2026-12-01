@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtemp,rm,chmod,symlink} from "node:fs/promises";
 import {homedir,tmpdir} from "node:os";
 import {join} from "node:path";
-import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled,persistentMcpTableCreateEnabled} from "../src/persistent-text-catalog.ts";
+import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled,persistentMcpTableCreateEnabled,persistentNativeRowEditingEnabled} from "../src/persistent-text-catalog.ts";
 
 test("persistent text catalog is opt-in, HTTPS, private durable root, mutually exclusive with QA",async()=>{
   const root=await mkdtemp(join(homedir(),".dim0-catalog-profile-test-"));
@@ -18,6 +18,15 @@ test("persistent text catalog is opt-in, HTTPS, private durable root, mutually e
     assert.equal(persistentFilteredSharingEnabled(env),false);
     assert.equal(persistentMcpTableCreateEnabled({}),false);
     assert.equal(persistentMcpTableCreateEnabled(env),false);
+    assert.equal(persistentNativeRowEditingEnabled({}),false);
+    assert.equal(persistentNativeRowEditingEnabled(env),false);
+    const editing={...env,PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:"1"};
+    assert.equal(persistentNativeRowEditingEnabled(editing),true);
+    assert.equal(persistentMcpTableCreateEnabled(editing),false);
+    assert.equal(persistentFilteredSharingEnabled(editing),false);
+    assert.throws(()=>persistentNativeRowEditingEnabled({...editing,PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0"}),/INVALID_PERSISTENT_NATIVE_ROW_EDITING_PROFILE/);
+    assert.throws(()=>persistentNativeRowEditingEnabled({...editing,PATCHBOARD_QA_TYPED_RECORD:"1"}),/INVALID_PERSISTENT_TEXT_CATALOG_PROFILE/);
+    assert.throws(()=>persistentNativeRowEditingEnabled({...editing,PATCHBOARD_PRIVATE_ROOT:temp}),/INVALID_PERSISTENT_TEXT_CATALOG_PROFILE/);
     const mcp={...env,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"1"};
     assert.equal(persistentMcpTableCreateEnabled(mcp),true);
     assert.equal(persistentFilteredSharingEnabled(mcp),false);
