@@ -60,7 +60,7 @@ async function jsonRequest<T>(
     if(code==="APPLET_SOURCE_INVALID")throw new JazzCanvasApiError(response.status,operation,code,typeof body?.detail==="string"?body.detail.slice(0,600):undefined)
     // Surface only documented domain errors, never arbitrary server content.
     throw new JazzCanvasApiError(response.status, operation,
-      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE", "ENTITY_HAS_LINKS"].includes(code) ? code : undefined)
+      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE", "ENTITY_HAS_LINKS", "DIAGRAM_REQUEST_CANCELED"].includes(code) ? code : undefined)
   }
   return response.json() as Promise<T>
 }
@@ -247,9 +247,25 @@ export type JazzAnswerDiagramCommand = {
   links:{id:string;source_id:string;target_id:string;label:string}[];
 }
 
+export type JazzAnswerDiagramReceipt = {
+  receiptId:string;entities:{id:string;kind:"node"|"link";version:number;updatedBy:string}[];replayed:boolean
+}
+export type JazzAnswerDiagramResolution =
+  | {status:"committed";receipt:JazzAnswerDiagramReceipt}
+  | {status:"pending_original_folder"}
+  | {status:"canceled";receiptId:string;requestId:string}
+
+/** Resolve an exact pending command; no canvas entities are created.
+ * A missing target is fenced by a durable server receipt before retargeting.
+ */
+export function resolveJazzAnswerDiagram(boardId:string,command:JazzAnswerDiagramCommand) {
+  return jsonRequest<JazzAnswerDiagramResolution>(
+    "resolve answer diagram","/resolve-answer-diagram",{method:"POST",data:{board_id:boardId,...command}})
+}
+
 /** All nodes, links and layout plus receipt commit in one authorized Jazz transaction. */
 export function createJazzAnswerDiagram(boardId:string,command:JazzAnswerDiagramCommand) {
-  return jsonRequest<{receiptId:string;entities:{id:string;kind:"node"|"link";version:number;updatedBy:string}[];replayed:boolean}>(
+  return jsonRequest<JazzAnswerDiagramReceipt>(
     "create answer diagram","/create-answer-diagram",{method:"POST",data:{board_id:boardId,...command}})
 }
 

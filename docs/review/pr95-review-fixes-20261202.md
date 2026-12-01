@@ -78,3 +78,5 @@ consent or mutation. All UI scenario failures use the existing sanitized
 diagnostics recorder. The 501-ID proof produces a separate result in the
 uploaded diagnostics artifact. Do not equate local passes with hosted
 acceptance; the final hosted job must be checked on the actual PR head.
+
+> Superseded for atomic diagram exposure and deleted-target recovery by [the #100–101 follow-up](pr95-diagram-parity-recovery-20261202.md). The earlier local/hosted results remain historical evidence.

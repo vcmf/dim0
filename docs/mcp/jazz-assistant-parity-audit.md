@@ -21,6 +21,7 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Shared typed link creation | link_notes (shared); raw create remains | Exact connection ID and version; same-board/layer endpoints enforced |
 | arrange_notes | Shared versioned selection layout with preview | arrange_notes (shared) | Committed sizes, conservative captions; no unselected-obstacle avoidance |
+| create_answer_diagram | Native response actions and agent tool | create_answer_diagram (shared) | Atomic new rectangle graph and layout, stable caller IDs, replay or terminal canceled receipt |
 | group_canvas_entities | Shared atomic group/ungroup | group_canvas_entities (shared) | Membership and revision parity; preserves other fields |
 | navigate | Shared root/folder/up inspection and per-turn working folder | Same committed child/breadcrumb result, explicit current_folder for up | Restored history; each new turn takes the current on-screen folder and selection |
 | create_folder | Typed folder creation with native defaults and existing limits | Same create_folder command; raw creation also validates parent/depth/cap | Atomic reparent and nonempty-delete guard implemented; recursive subtree delete excluded from MVP |
@@ -58,6 +59,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | link_notes | Shared attached or free-anchor connection | Same-board/layer attached endpoint checks; explicit world points and local offsets |
 | group_canvas_entities | Shared versioned group/ungroup | Same-layer selection, receipt replay |
 | arrange_notes | Shared versioned layout/preview | Shared Dagre and mind-map math, bounded selection, receipt replay |
+| create_answer_diagram | Shared atomic planned diagram | One transaction for 2–12 nodes, 1–30 links and layout; exact receipt; stable request ID |
 | move_canvas_entities | Shared typed batch reparent; native and MCP readback in both directions | Versioned entities, explicit parent, stable request receipt, same board and incident link consistency |
 | delete_canvas_entity | Shared native/MCP versioned delete; native confirmation | FOLDER_NOT_EMPTY; move children first |
 | write_document, doc_search | Shared content ingestion/replacement and search | Current document and entity revisions, board-scoped chunks, stable receipts |
@@ -311,3 +313,29 @@ Scanned PDF OCR is deferred from MVP acceptance: the real Markdown upload
 and shared citation path already passed, while the existing configured PDF
 parser has not received a live scanned-file fixture. Live model inference
 remains separately unverified without an authorized provider key.
+
+### PR #95 follow-up (#100–101): atomic graph and pending-target recovery
+
+The native model tool and OAuth MCP now share `create_answer_diagram` and
+the existing Jazz command used by Mapify/Schemify. The default paired
+inventory is 21, plus five documented MCP-only/context registrations.
+A fresh bounded rectangle graph is committed in one transaction; the
+existing lower-level note/link/layout tools remain available for other
+shapes and existing objects. The MCP operation reserves a durable grant
+write lease, checks admission before submission, and uses the same
+receipt identity as native HTTP. Recovery of a terminated worker verifies
+the matching committed or terminal canceled receipt.
+
+When a pending answer is retried in another folder, the native client
+resolves the original exact command before changing the target. An
+existing receipt confirms the original operation without a new copy. An
+existing folder retains the original request; an absent target is not by
+itself proof of noncommit. A terminal cancellation receipt is inserted
+at the same deterministic receipt key, inside a serializable Jazz
+transaction. Only an authoritative acknowledgment of that marker enables
+the user to explicitly choose the current folder. A delayed creation
+cannot win after this fence, and an unknown outcome keeps the original
+identity. This resolution route never creates canvas objects. The
+cancellation marker uses the existing server-owned receipt table;
+no schema migration or wider OAuth scope is needed. Browser pending
+plans remain same-tab/session-scoped.

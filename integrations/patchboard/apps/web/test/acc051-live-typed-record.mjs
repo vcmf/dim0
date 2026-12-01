@@ -106,7 +106,7 @@ export async function proveAcc051LiveTypedRecord({
     try{
       await connect();
       const tools=(await client.listTools()).tools.map(x=>x.name);
-      assert.equal(tools.length,25);
+      assert.equal(tools.length,26);
       assert.ok(tools.includes("write_note"));
       assert.ok(tools.includes("search_notes"));
       assert.ok(!tools.includes("patch_typed_record"));

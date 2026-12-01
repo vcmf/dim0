@@ -5,6 +5,7 @@ import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchIn
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
 import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput, canvasArrangeIdentity } from "./canvas-layout.ts";
+import { createAnswerDiagram, createAnswerDiagramInput, canvasAnswerDiagramIdentity, CanvasDiagramCanceled } from "./canvas-answer-diagram.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
@@ -284,6 +285,7 @@ async function executePrivateMcp(
   // Dim0 JSON entities remain in Jazz; every tool is scoped to this OAuth grant.
   const canvasFailure = (error: unknown) => errorText(
     error instanceof CanvasPatchAdmissionRevoked ? "GRANT_ADMISSION_EXPIRED_OR_INVALID"
+      : error instanceof CanvasDiagramCanceled ? "DIAGRAM_REQUEST_CANCELED"
       : error instanceof CanvasPatchRequestConflict ? "REQUEST_ID_CONFLICT"
       : error instanceof CanvasPatchCommitUnknown ? "COMMIT_OUTCOME_UNKNOWN: retry same request_id"
       : error instanceof CanvasPermissionDenied ? "BOARD_ACCESS_DENIED"
@@ -411,6 +413,17 @@ async function executePrivateMcp(
     try{return output(await formatCanvasEntity(db,board_id,actorId,input,{beforeWriteSubmit}));}
     catch(error){return canvasFailure(error);}
   },input.request_id,{tool:"format_canvas_entity",...(board_id===grant.boardId?{identity:canvasFormatIdentity(board_id,actorId,input)}:{})}));
+
+  if(canWrite())mcpServer.registerTool("create_answer_diagram",{
+    description:"Atomically create 2-12 rectangle nodes and 1-30 links with automatic below-content layout. Supply a Mapify rooted tree or Schemify connected graph, stable caller UUIDs, explicit parent_id (folder or null for root) and request_id. Reuse the identical command on uncertain outcomes; a confirmed receipt returns original IDs. Changed input conflicts; a canceled request cannot commit. No model invocation.",
+    annotations:{readOnlyHint:false,destructiveHint:false,idempotentHint:true},
+    inputSchema:createAnswerDiagramInput.extend({board_id:boardId}),
+  },async({board_id,...input})=>withWriteLease(async()=>{
+    if(!admitted("board:write"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+    try{return output(await createAnswerDiagram(db,board_id,actorId,input,{beforeWriteSubmit}));}
+    catch(error){return canvasFailure(error);}
+  },input.request_id,{tool:"create_answer_diagram",...(board_id===grant.boardId?{identity:canvasAnswerDiagramIdentity(board_id,actorId,input)}:{})}));
 
   if (canWrite()) mcpServer.registerTool("arrange_notes", {
     description: "Arrange 2-60 selected versioned nodes in one folder using the shared Dagre/mind-map layout. Set preview=true to inspect bounds without writing; commit with a stable request_id and expected versions. Direction auto, LR, RL, TB or BT. Optional placement below_content puts the cluster below other nodes in the folder.",

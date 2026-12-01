@@ -1,7 +1,7 @@
 import { z } from "zod"
 import type { CanvasStore } from "@canvas-harness/core"
 import { beneathBorderOrigin } from "@/features/board/harness/agent/beneath-border"
-import { writeJazzNote, createJazzAnswerDiagram, type JazzAnswerDiagramCommand } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, createJazzAnswerDiagram, resolveJazzAnswerDiagram, type JazzAnswerDiagramCommand, type JazzAnswerDiagramReceipt } from "@/features/board/jazz/jazz-canvas-api"
 import { runAgent } from "../engine/agent-loop"
 import { defineTool, type LlmClient } from "../engine/types"
 
@@ -45,14 +45,30 @@ export function hasPendingJazzDiagram(key:string) {
   try{return sessionStorage.getItem(key)!==null}catch{return false}
 }
 
+export type JazzAnswerTransformResult =
+  | {status:"created"|"confirmed"}
+  | {status:"pending_original_folder"}
+  | {status:"retarget_available";requestId:string}
+
+/** Reuse the saved topology and text, but allocate new entity and request IDs.
+ * Only call after a matching, acknowledged cancellation and user confirmation.
+ */
+function retargetDiagram(command:JazzAnswerDiagramCommand,rootId:string|null):JazzAnswerDiagramCommand {
+  const ids=new Map(command.nodes.map(node=>[node.id,crypto.randomUUID()]))
+  return {...command,request_id:crypto.randomUUID(),parent_id:rootId,
+    nodes:command.nodes.map(node=>({...node,id:ids.get(node.id)!})),
+    links:command.links.map(link=>({...link,id:crypto.randomUUID(),source_id:ids.get(link.source_id)!,target_id:ids.get(link.target_id)!})),
+  }
+}
+
 /** Convert the selected answer through the canonical Jazz payload/layout services.
  * Diagram retries use the original frozen command and never replan.
  */
 export async function runJazzAnswerTransform(input:{
   kind:JazzAnswerAction;answer:string;boardId:string;rootId:string|null;store:CanvasStore;
-  llm?:LlmClient;verify:()=>Promise<void>;onCreated:(id:string)=>void;pendingKey?:string
-}) {
-  const {kind,answer,boardId,rootId,store,llm,verify,onCreated,pendingKey}=input
+  llm?:LlmClient;verify:()=>Promise<void>;onCreated:(id:string)=>void;pendingKey?:string;retargetRequestId?:string
+}):Promise<JazzAnswerTransformResult> {
+  const {kind,answer,boardId,rootId,store,llm,verify,onCreated,pendingKey,retargetRequestId}=input
   if(!answer.trim())throw new Error("Empty answer")
   await verify()
   const origin=beneathBorderOrigin(store)
@@ -60,15 +76,39 @@ export async function runJazzAnswerTransform(input:{
     const note=await writeJazzNote(boardId,{...origin,id:crypto.randomUUID(),parent_id:rootId,note_type:"sheet",
       title:answer.trim().split("\n")[0].replace(/^#+\s*/,"").slice(0,120),markdown:answer})
     onCreated(note.id)
-    return
+    return {status:"created"}
   }
   if(!pendingKey)throw new Error("Diagram retry identity required")
   const stored=sessionStorage.getItem(pendingKey)
   let command:JazzAnswerDiagramCommand
+  const finish=(receipt:JazzAnswerDiagramReceipt,completed:JazzAnswerDiagramCommand,focus:boolean):JazzAnswerTransformResult=>{
+    const expected=[...completed.nodes,...completed.links].map(e=>e.id).sort()
+    if(receipt.entities.map(e=>e.id).sort().join(",")!==expected.join(","))throw new Error("Diagram receipt mismatch")
+    // Only the confirmed, still-current pending command can be consumed.
+    const pending=sessionStorage.getItem(pendingKey)
+    if(!pending||JSON.parse(pending).request_id!==completed.request_id)throw new Error("Pending diagram changed")
+    sessionStorage.removeItem(pendingKey)
+    if(focus)for(const entity of receipt.entities)if(entity.kind==="node")onCreated(entity.id)
+    return {status:focus?"created":"confirmed"}
+  }
   if(stored){
     command=JSON.parse(stored) as JazzAnswerDiagramCommand
-    if(command.kind!==kind||command.parent_id!==rootId)throw new Error("Retry in original folder")
+    if(command.kind!==kind)throw new Error("Pending diagram action mismatch")
+    if(retargetRequestId!==undefined&&retargetRequestId!==command.request_id)throw new Error("Pending diagram changed")
+    if(command.parent_id!==rootId){
+      const resolution=await resolveJazzAnswerDiagram(boardId,command)
+      await verify()
+      if(resolution.status==="committed")return finish(resolution.receipt,command,false)
+      if(resolution.status==="pending_original_folder")return {status:"pending_original_folder"}
+      if(resolution.status!=="canceled"||resolution.requestId!==command.request_id)throw new Error("Diagram resolution mismatch")
+      if(retargetRequestId!==command.request_id)return {status:"retarget_available",requestId:command.request_id}
+      // Re-resolved immediately before confirmation. The old request is
+      // terminal, including delayed submissions and a recreated folder ID.
+      command=retargetDiagram(command,rootId)
+      sessionStorage.setItem(pendingKey,JSON.stringify(command))
+    }else if(retargetRequestId!==undefined)throw new Error("Diagram destination changed")
   }else{
+    if(retargetRequestId!==undefined)throw new Error("Pending diagram unavailable")
     if(!llm)throw new Error("Model required")
     let plan:Diagram|null=null
     const tool=defineTool({name:"plan_answer_diagram",description:"Plan a connected diagram using temporary local node IDs. Do not reference existing board objects.",
@@ -94,9 +134,6 @@ export async function runJazzAnswerTransform(input:{
   }
   await verify()
   const receipt=await createJazzAnswerDiagram(boardId,command)
-  const expected=[...command.nodes,...command.links].map(e=>e.id).sort()
-  if(receipt.entities.map(e=>e.id).sort().join(",")!==expected.join(","))throw new Error("Diagram receipt mismatch")
-  // Only a confirmed receipt consumes the pending action. A further click is new.
-  sessionStorage.removeItem(pendingKey)
-  for(const entity of receipt.entities)if(entity.kind==="node")onCreated(entity.id)
+  await verify()
+  return finish(receipt,command,true)
 }

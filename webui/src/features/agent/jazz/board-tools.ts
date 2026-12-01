@@ -2,7 +2,7 @@ import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/ren
 import { z } from "zod"
 import {writeArtifactInput,connectorAnchorsInput,imageReferenceInput,inkStrokeInput} from "./artifact-tool-schemas"
 import { defineTool } from "../engine/types"
-import { createJazzArtifact, formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, listJazzCanvasEntityPage, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { createJazzAnswerDiagram, createJazzArtifact, formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, listJazzCanvasEntityPage, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -153,6 +153,20 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
           checkScope()
         }
         return writeJazzDocument(boardId,input.expected_version===0&&input.parent_id===undefined?{...input,parent_id:workingFolder}:input)
+      },
+    }),
+    defineTool({
+      name:"create_answer_diagram",
+      description:"Atomically create 2-12 rectangle nodes and 1-30 links with below-content layout. Supply stable UUIDs, kind Mapify (rooted tree) or Schemify (connected graph), explicit parent_id (folder or null for root) and request_id. Retry the identical command on uncertain outcomes. Returns original entity IDs on replay; changed input conflicts. No second model invocation.",
+      parameters:z.object({
+        request_id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+        kind:z.enum(["Mapify","Schemify"]),parent_id:entityId.nullable(),
+        nodes:z.array(z.object({id:z.string().uuid(),title:z.string().min(1).max(200),markdown:z.string().max(1000)}).strict()).min(2).max(12),
+        links:z.array(z.object({id:z.string().uuid(),source_id:z.string().uuid(),target_id:z.string().uuid(),label:z.string().max(200)}).strict()).min(1).max(30),
+      }).strict(),
+      run:async input=>{
+        checkScope()
+        return createJazzAnswerDiagram(boardId,input)
       },
     }),
     defineTool({

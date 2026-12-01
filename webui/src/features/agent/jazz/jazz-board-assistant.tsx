@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type KeyboardEvent } from "react"
 import TextareaAutosize from "react-textarea-autosize"
 import { Button } from "@/components/ui/button"
-import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog"
+import { Dialog, DialogContent, DialogTitle, DialogDescription } from "@/components/ui/dialog"
 import { DocumentFileIcon, ToolsMenuIcon, NotebookIcon, SchemaMapIcon, TreeMapIcon } from "@/components/icons"
 import { MarkdownView } from "@/components/markdown/markdown-view"
 import { ThinkingDots } from "@/components/animations/thinking-indicator"
@@ -37,6 +37,9 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
   const { t } = useCopy()
   const navigate = useNavigate()
   const [transforming,setTransforming] = useState(false)
+  const [diagramRecovery,setDiagramRecovery]=useState<{
+    kind:JazzAnswerAction;answer:string;messageId:string;requestId:string;chatKey:string;rootId:string|null
+  }|null>(null)
   const [settingsSection,setSettingsSection] = useState<AgentSettingsSection>("models")
   const role = useBoardAppStore(s => s.boardRole)
   const open = useBoardAppStore(s => s.chatSheetOpen)
@@ -80,6 +83,7 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     const run = ++generation.current
     let cancelled = false
     account.current = null
+    setDiagramRecovery(null)
     setHistoryReady(false)
     setMessages([])
     setViewLink("")
@@ -112,6 +116,7 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
         if (cancelled || generation.current !== run) return
       }
       account.current = null
+      setDiagramRecovery(null)
       setHistoryReady(false)
       setMessages([])
       setPartial("")
@@ -262,11 +267,16 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     <DocumentFileIcon className="size-4" strokeWidth={2} />
   </button>
   // A transform may create only new objects in the selected answer's current folder.
-  async function transform(kind:JazzAnswerAction,answer:string,messageId:string){
+  async function transform(kind:JazzAnswerAction,answer:string,messageId:string,confirmation?:NonNullable<typeof diagramRecovery>){
     const scope=useBoardAppStore.getState(), store=getCanvasStoreRef(), conversation=account.current
     const pendingKey=conversation ? diagramPendingKey(jazzChatKey(conversation),messageId,kind) : undefined
     const retry=kind!=="Notify"&&!!pendingKey&&hasPendingJazzDiagram(pendingKey)
     if(active.current||!store||!conversation||!scope.canEdit||!role||role==="viewer"||(kind!=="Notify"&&!ready&&!retry))return
+    if(confirmation&&(confirmation.chatKey!==jazzChatKey(conversation)||confirmation.rootId!==scope.rootId)){
+      setDiagramRecovery(null)
+      toast.error(t("Board context changed"))
+      return
+    }
     const turnGeneration=generation.current
     const created:string[]=[]
     const check=()=>{
@@ -283,14 +293,23 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
     active.current=true
     setTransforming(true)
     try{
-      await runJazzAnswerTransform({kind,answer,boardId,rootId:scope.rootId,store,verify,
-        pendingKey,llm:kind==="Notify"||retry?undefined:ByokLlmClient.fromConfig({provider,apiKey:key.trim(),model:model.trim()}),
+      const result=await runJazzAnswerTransform({kind,answer,boardId,rootId:scope.rootId,store,verify,
+        pendingKey,retargetRequestId:confirmation?.requestId,
+        llm:kind==="Notify"||retry?undefined:ByokLlmClient.fromConfig({provider,apiKey:key.trim(),model:model.trim()}),
         onCreated:id=>created.push(id)})
       check()
-      toast.success(t("Answer added to board"))
-      if(!scope.activeNodeSurface)void navigate({to:".",replace:true,search:(prev:Record<string,unknown>)=>({...prev,center:created.join(",")})})
+      if(result.status==="pending_original_folder"){
+        toast.info(t("Original folder still exists. Retry in that folder."))
+        return
+      }
+      if(result.status==="retarget_available"){
+        setDiagramRecovery({kind,answer,messageId,requestId:result.requestId,chatKey:jazzChatKey(conversation),rootId:scope.rootId})
+        return
+      }
+      toast.success(t(result.status==="confirmed"?"Original diagram creation confirmed":"Answer added to board"))
+      if(created.length&&!scope.activeNodeSurface)void navigate({to:".",replace:true,search:(prev:Record<string,unknown>)=>({...prev,center:created.join(",")})})
     }catch{
-      toast.error(t(pendingKey&&hasPendingJazzDiagram(pendingKey)?"Diagram not confirmed. Retry this action in the original folder.":"Could not transform the answer"))
+      toast.error(t(pendingKey&&hasPendingJazzDiagram(pendingKey)?"Diagram not confirmed. Retry this action to check its status.":"Could not transform the answer"))
     }finally{
       active.current=false
       if(alive.current)setTransforming(false)
@@ -368,6 +387,20 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
         </div>
       </>}
     </CopilotSheetFrame>
+    <Dialog open={!!diagramRecovery} onOpenChange={open=>{if(!open)setDiagramRecovery(null)}}>
+      <DialogContent>
+        <DialogTitle>{t("Original diagram folder was deleted")}</DialogTitle>
+        <DialogDescription>{t("The original request was safely canceled. Create the diagram in the current folder using the saved plan?")}</DialogDescription>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button variant="outline" onClick={()=>setDiagramRecovery(null)}>{t("Cancel")}</Button>
+          <Button disabled={transforming||!canEdit} onClick={()=>{
+            const recovery=diagramRecovery
+            setDiagramRecovery(null)
+            if(recovery)void transform(recovery.kind,recovery.answer,recovery.messageId,recovery)
+          }}>{t("Create in current folder")}</Button>
+        </div>
+      </DialogContent>
+    </Dialog>
     <Dialog open={settings} onOpenChange={setSettings}>
       <DialogContent className="w-[min(760px,calc(100vw-2rem))] max-w-none sm:max-w-none overflow-hidden rounded-2xl p-0 z-[70]">
         <DialogTitle className="sr-only">{t("Model settings")}</DialogTitle>

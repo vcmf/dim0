@@ -24,6 +24,7 @@ import {chromium,expect} from "@playwright/test";
 import {uiRegressionProof} from "./helpers/ui-regression-proof.mjs";
 import {navigateStyled} from "./helpers/styled-navigation.mjs";
 import {canvasPaginationProof} from "./helpers/canvas-pagination-proof.mjs";
+import {answerDiagramFollowupProof} from "./helpers/answer-diagram-followup-proof.mjs";
 import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
 import {createBrowserDiagnostics,safeRequestPath,safeException} from "./helpers/browser-diagnostics.mjs";
@@ -1246,6 +1247,10 @@ try{
     const results=await uiRegressionProof({board,owner,viewer:other,origin,authorize,connect,success,api,diagnostics,capture:async(name,page)=>page.screenshot({path:join(evidence,name+".png"),animations:"disabled"})});
     await writeFile(join(evidence,"diagnostics","ui-regression-result.json"),JSON.stringify(results,null,2));
     assert.equal(results.length,12);assert.ok(results.every(r=>r.status==="PASS"),"See ui-regression-result.json");
+    stage="atomic diagram MCP parity and deleted-folder recovery";
+    const diagramOwner=await account("Diagram Owner"),diagramEditor=await account("Diagram Editor");
+    const diagrams=await answerDiagramFollowupProof({owner:diagramOwner,editor:diagramEditor,origin,authorize,connect,success,api,diagnostics});
+    await writeFile(join(evidence,"diagnostics","answer-diagram-followup-result.json"),JSON.stringify(diagrams,null,2));
     stage="pagination: create a fresh account and board";
     const paginationOwner=await account("Pagination Owner");
     const fresh=await api(paginationOwner.page,"boards",{title:"Fresh 501-ID fixture"});

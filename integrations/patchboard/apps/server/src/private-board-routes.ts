@@ -14,7 +14,7 @@ import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { z } from "zod";
 import { canvasPresence, presenceInput } from "./canvas-presence.ts";
-import { createAnswerDiagram, createAnswerDiagramInput } from "./canvas-answer-diagram.ts";
+import { createAnswerDiagram, createAnswerDiagramInput, resolveAnswerDiagram, CanvasDiagramCanceled } from "./canvas-answer-diagram.ts";
 import type { Db } from "jazz-tools";
 import { app } from "@patchboard/jazz-schema";
 import { auth } from "./private-auth/auth.ts";
@@ -663,6 +663,10 @@ export async function privateBoardRequest(
       const {board_id,...input}=formatCanvasInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,250000));
       return json(await formatCanvasEntity(db,board_id,accountId,input));
     }
+    if (pathname === "/patchboard-private/api/canvas/resolve-answer-diagram" && request.method === "POST") {
+      const {board_id,...input}=createAnswerDiagramInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,100_000));
+      return json(await resolveAnswerDiagram(db,board_id,accountId,input));
+    }
     if (pathname === "/patchboard-private/api/canvas/create-answer-diagram" && request.method === "POST") {
       const {board_id,...input}=createAnswerDiagramInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,100_000));
       return json(await createAnswerDiagram(db,board_id,accountId,input));
@@ -742,6 +746,7 @@ export async function privateBoardRequest(
     if (error instanceof CanvasPermissionDenied) return json({ error: "Canvas access denied" }, 403);
     if (error instanceof CanvasHierarchyConflict) return json({ error: error.code }, 409);
     if (error instanceof CanvasConflict) return json({ error: "Canvas version conflict" }, 409);
+    if (error instanceof CanvasDiagramCanceled) return json({error:"DIAGRAM_REQUEST_CANCELED"},409);
     if (error instanceof CanvasPatchRequestConflict) return json({error:"Request ID conflict"},409);
     if (error instanceof CanvasPatchCommitUnknown) return json({error:"Commit outcome unknown",request_id:error.requestId,retry_same_request_only:true},503);
     if (error instanceof CanvasAppletInvalid) return json({error:"APPLET_SOURCE_INVALID",detail:error.message},400);

@@ -271,6 +271,7 @@ try {
   const B=await make(b);
   const appletId=randomUUID(),linkId=randomUUID(),typedNoteId=randomUUID(),folderId=randomUUID(),docId=randomUUID(),base={board_id:boardB},style={type:"applet"};
   const coverage=[];
+  const diagramNodes=[{id:randomUUID(),title:"Lease A",markdown:""},{id:randomUUID(),title:"Lease B",markdown:""}];
   try{
     for(const [name,args] of [
       ["create_note",{...base,text:"Independent B receipt",request_id:randomUUID()}],
@@ -287,6 +288,8 @@ try {
       ["patch_canvas_entity",{...base,entity_id:appletId,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"three"}}],
       ["update_applet_state",{...base,note_id:appletId,expected_version:0,value:{count:1}}],
       ["delete_canvas_entity",{...base,entity_id:appletId,expected_version:3}],
+      ["create_answer_diagram",{...base,request_id:randomUUID(),parent_id:null,kind:"Mapify",nodes:diagramNodes,
+        links:[{id:randomUUID(),source_id:diagramNodes[0].id,target_id:diagramNodes[1].id,label:"lease"}]}],
       ["arrange_notes",{...base,entities:[{entity_id:typedNoteId,expected_version:1},{entity_id:folderId,expected_version:1}],request_id:randomUUID()}],
       ["format_canvas_entity",{...base,entity_id:docId,expected_version:1,request_id:randomUUID(),patch:{position:{x:50,y:80}}}],
     ]){

@@ -1,5 +1,11 @@
 {
-  "Diagram not confirmed. Retry this action in the original folder.": "Создание диаграммы не подтверждено. Повторите действие в исходной папке.",
+  "Diagram not confirmed. Retry this action to check its status.": "Создание диаграммы не подтверждено. Повторите действие, чтобы проверить его статус.",
+  "Original folder still exists. Retry in that folder.": "Исходная папка ещё существует. Повторите действие в ней.",
+  "Original diagram creation confirmed": "Создание исходной диаграммы подтверждено",
+  "Original diagram folder was deleted": "Исходная папка диаграммы удалена",
+  "The original request was safely canceled. Create the diagram in the current folder using the saved plan?": "Исходный запрос безопасно отменён. Создать диаграмму в текущей папке по сохранённому плану?",
+  "Create in current folder": "Создать в текущей папке",
+  "Create diagram": "Создать диаграмму",
   "Breadcrumb": "Навигационная цепочка",
   "Show intermediate levels": "Показать промежуточные уровни",
   "Rename location": "Переименовать",

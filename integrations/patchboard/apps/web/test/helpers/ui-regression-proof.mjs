@@ -187,7 +187,7 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
       await page.route(pattern,intercept)
       try{
         await action(kind).click()
-        await expect(page.getByText("Diagram not confirmed. Retry this action in the original folder.",{exact:true})).toBeVisible({timeout:20000})
+        await expect(page.getByText("Diagram not confirmed. Retry this action to check its status.",{exact:true})).toBeVisible({timeout:20000})
         assert.equal(commands.length,1)
         assert.equal((await call("list_canvas_entities",{limit:500})).entities.length,previous.length)
         await expect(action(kind)).toBeEnabled()
