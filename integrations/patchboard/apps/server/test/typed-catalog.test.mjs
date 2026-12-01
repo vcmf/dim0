@@ -12,9 +12,9 @@ import guestPermissions from "@patchboard/jazz-schema/jazz.permissions.json" wit
 import {createTextTable,addTextRow,textTableOperationIdentity,
   TypedCatalogInvalid,TypedCatalogConflict} from "../src/typed-catalog.ts";
 import {TypedRecordPermissionDenied,TypedRecordRequestConflict,
-  TypedRecordVersionConflict,patchTypedRecord} from "../src/typed-record-patch.ts";
+  TypedRecordVersionConflict,TypedRecordFieldInvalid,patchTypedRecord} from "../src/typed-record-patch.ts";
 import {createSavedTypedView,querySavedTypedView,issueTypedViewShare,
-  installTypedViewShareLedger,revokeTypedViewShare
+  installTypedViewShareLedger,revokeTypedViewShare,listEditorSavedTypedViews,listOwnerSavedTypedViews,TypedViewAccessDenied
 } from "../src/typed-shared-view.ts";
 process.env.JAZZ_APP_DIR=new URL("../../../packages/jazz-schema",import.meta.url).pathname;
 
@@ -219,6 +219,69 @@ test("single owner catalog transaction, lost reply replay, three rows and restar
         savedViewTotal:2,viewerDenied:true,revoked:true
       }));
     });
+  }finally{
+    await server.close();sql.close();
+    await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});
+  }
+});
+
+test("persistent primary-text editor projection and patch enforce live direct membership and field shape",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"native-row-edit-"));
+  process.env.PATCHBOARD_PRIVATE_ROOT=root;
+  process.env.PATCHBOARD_PRIVATE_ORIGIN="http://localhost:9881";
+  process.env.PATCHBOARD_PRIVATE_DEV="1";
+  const sql=new DatabaseSync(join(root,"shares.sqlite"));
+  installTypedViewShareLedger(sql);
+  const server=await createJazz({app,permissions:privatePermissions,
+    store:sqlite({path:join(root,"jazz")}),authenticate:()=>null}).ready();
+  try{
+    const subjects=Object.fromEntries(["owner","editor","viewer","outsider"].map(x=>[x,randomUUID()]));
+    const actors=Object.fromEntries(await Promise.all(
+      Object.entries(subjects).map(async([k,v])=>[k,await server.createAccountFor(v)])));
+    const boardId=randomUUID(),db=server.db;
+    await db.insert(app.boards,{ownerId:actors.owner,title:"Editable board"},{id:boardId}).wait({tier:"global"});
+    for(const role of ["editor","viewer"])await db.insert(app.boardMembers,{boardId,userId:actors[role],role}).wait({tier:"global"});
+    const created=await createTextTable(db,{boardId,actorId:actors.owner,requestId:"create",
+      name:"Editable",primaryFieldName:"Title",defaultViewName:"All rows"});
+    const row=await addTextRow(db,{boardId,datasetId:created.datasetId,actorId:actors.owner,
+      requestId:"row",schemaVersion:1,fieldId:created.fieldId,value:"Original"});
+    const list=role=>listEditorSavedTypedViews(db,{boardId,actorId:actors[role]});
+    const query=(role,extra={})=>querySavedTypedView(db,sql,{
+      boardId,datasetId:created.datasetId,viewId:created.defaultViewId,
+      editorActorId:actors[role],verifiedSubjectId:subjects[role],channel:"browser",pageSize:1,...extra});
+    const input={boardId,datasetId:created.datasetId,recordId:row.recordId,
+      schemaVersion:1,expectedVersion:1,set:{[created.fieldId]:"Editor saved"},requestId:"edit"};
+    const patch=(role,extra={})=>patchTypedRecord(db,{...input,actorId:actors[role],...extra},{primaryTextOnly:true});
+    assert.equal((await list("editor")).views[0].viewId,created.defaultViewId);
+    assert.equal((await query("editor")).rows[0].cells[created.fieldId],"Original");
+    await assert.rejects(()=>listOwnerSavedTypedViews(db,{boardId,actorId:actors.editor}),TypedViewAccessDenied);
+    for(const role of ["viewer","outsider"]){
+      await assert.rejects(()=>list(role),TypedViewAccessDenied);
+      await assert.rejects(()=>query(role),TypedViewAccessDenied);
+      await assert.rejects(()=>patch(role),TypedRecordPermissionDenied);
+    }
+    await assert.rejects(()=>query("editor",{channel:"mcp"}),TypedViewAccessDenied);
+    await assert.rejects(()=>patch("editor",{set:{[randomUUID()]:"Wrong field"}}),TypedRecordFieldInvalid);
+    const first=await patch("editor");
+    assert.equal(first.version,2);assert.equal(first.updatedBy,actors.editor);
+    assert.equal((await patch("editor")).replayed,true);
+    await assert.rejects(()=>patch("owner",{requestId:"stale"}),TypedRecordVersionConflict);
+    const winner=await patch("owner",{requestId:"owner",expectedVersion:2,set:{[created.fieldId]:"Owner won"}});
+    assert.equal(winner.version,3);
+    await assert.rejects(()=>patch("editor",{requestId:"stale-editor",expectedVersion:2}),TypedRecordVersionConflict);
+    assert.equal((await query("editor")).rows[0].cells[created.fieldId],"Owner won");
+    await db.insert(app.typedFields,{boardId,datasetId:created.datasetId,name:"Computed",kind:"computed",
+      computeFromFieldId:created.fieldId}).wait({tier:"global"});
+    assert.deepEqual((await list("editor")).views,[]);
+    await assert.rejects(()=>query("editor"),TypedViewAccessDenied);
+    await assert.rejects(()=>patch("editor",{requestId:"extra-field",expectedVersion:3}),TypedRecordFieldInvalid);
+    const member=await db.one(app.boardMembers.where({boardId,userId:actors.editor}));
+    await db.update(app.boardMembers,member.id,{role:"viewer"}).wait({tier:"global"});
+    await assert.rejects(()=>list("editor"),TypedViewAccessDenied);
+    await assert.rejects(()=>patch("editor",{requestId:"downgraded",expectedVersion:3}),TypedRecordPermissionDenied);
+    const stored=await db.one(app.typedRecords.where({id:row.recordId}));
+    assert.equal(stored.version,3);assert.equal(stored.updatedBy,actors.owner);
+    assert.equal(stored.cells[created.fieldId],"Owner won");
   }finally{
     await server.close();sql.close();
     await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:100});

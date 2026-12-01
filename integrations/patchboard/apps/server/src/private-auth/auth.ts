@@ -6,7 +6,7 @@ import { privateAuthConfig } from "./config.ts";
 import { privateAuthDatabase } from "./db.ts";
 import { consentGrantReference, tokenBoardGrantClaim } from "./grants.ts";
 import { typedRecordQaEnabled } from "../typed-record-qa-gate.ts";
-import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled,persistentMcpTableCreateEnabled} from "../persistent-text-catalog.ts";
+import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled,persistentMcpTableCreateEnabled,persistentNativeRowEditingEnabled} from "../persistent-text-catalog.ts";
 import {qaHttpsCatalogProfile} from "../qa-https-catalog-profile.ts";
 import { passkeyOnlyIdentitySchemaPlugin } from "./passkey-only-identity.ts";
 import { resolveRegistrationIntent } from "./enrollment.ts";
@@ -16,6 +16,7 @@ import { finalizeVerifiedPasskeyRegistration } from "./finalize-registration.ts"
 const httpsCatalog = qaHttpsCatalogProfile();
 persistentTextCatalogEnabled(); // Validate before privateAuthConfig creates any data.
 persistentFilteredSharingEnabled();
+persistentNativeRowEditingEnabled();
 const persistentMcpCatalog = persistentMcpTableCreateEnabled();
 const config = privateAuthConfig();
 // ChatGPT’s custom MCP connector currently requests board:read/write without

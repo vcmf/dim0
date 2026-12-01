@@ -4,6 +4,8 @@ export const nativeCatalogReadOnly = import.meta.env.VITE_DIM0_JAZZ_CANVAS === "
   import.meta.env.VITE_DIM0_QA_NATIVE_CATALOG_READONLY === "1"
 export const nativePersistentTextCatalogEnabled = !nativeCatalogReadOnly && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" &&
   import.meta.env.VITE_DIM0_PERSISTENT_TEXT_CATALOG === "1"
+export const nativeRowEditingEnabled = nativePersistentTextCatalogEnabled &&
+  import.meta.env.VITE_DIM0_PERSISTENT_NATIVE_ROW_EDITING === "1"
 export const nativePersistentFilteredSharingEnabled = nativePersistentTextCatalogEnabled &&
   import.meta.env.VITE_DIM0_PERSISTENT_FILTERED_SHARING === "1"
 export const nativeSavedViewsEnabled = !nativeCatalogReadOnly && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" &&
@@ -54,14 +56,15 @@ export async function request(path: string, signal: AbortSignal, body?: object):
   return response.json()
 }
 const ref = (v: ViewRef) => ({ board_id: v.boardId, dataset_id: v.datasetId, view_id: v.viewId })
-export async function listViews(boardId: string, signal: AbortSignal) {
-  const result = z.object({ views: z.array(view) }).parse(await request("views?" + new URLSearchParams({ board_id: boardId }), signal))
+export async function listViews(boardId: string, signal: AbortSignal, editorOnly = false) {
+  const result = z.object({ views: z.array(view) }).parse(await request((editorOnly ? "editable-views?" : "views?") + new URLSearchParams({ board_id: boardId }), signal))
   if (result.views.some(v => v.boardId !== boardId)) throw new Error("View board mismatch")
   return result.views
 }
-export async function queryGrid(v: ViewRef | Recipient, signal: AbortSignal, cursor?: string) {
+export async function queryGrid(v: ViewRef | Recipient, signal: AbortSignal, cursor?: string, editorOnly = false) {
   const shared = "shareToken" in v
-  const result = page.parse(await request(shared ? "views/query" : "views/owner-query", signal, {
+  if (shared && editorOnly) throw new Error("Shared view cannot be edited")
+  const result = page.parse(await request(shared ? "views/query" : editorOnly ? "editable-view-query" : "views/owner-query", signal, {
     ...ref(v), page_size: 1, ...(shared ? { share_token: v.shareToken } : {}), ...(cursor ? { cursor } : {}),
   }))
   if (result.boardId !== v.boardId || result.datasetId !== v.datasetId || result.viewId !== v.viewId ||

@@ -128,7 +128,7 @@ function fromReceipt(row:Receipt):TypedRecordPatchResult{
 export async function patchTypedRecord(
   db:Db,input:TypedRecordPatchInput,
   options:Readonly<{beforeTransaction?:()=>Promise<void>;
-    beforeWriteSubmit?:()=>void}>={}
+    beforeWriteSubmit?:()=>void;primaryTextOnly?:boolean}>={}
 ):Promise<TypedRecordPatchResult>{
   const operation=operationIdentity(input);
   await options.beforeTransaction?.();
@@ -143,6 +143,12 @@ export async function patchTypedRecord(
       throw new TypedRecordPermissionDenied();
     // The dataset's separate business state is a SERVICE guard, not a role.
     if(dataset.state!=="active")throw new TypedRecordGuardDenied();
+    // Persistent browser editing is deliberately narrower than the typed QA slice.
+    const primaryFields=options.primaryTextOnly?await tx.all(app.typedFields.where({datasetId:input.datasetId})):undefined;
+    if(primaryFields&&(primaryFields.length!==1||primaryFields[0]?.boardId!==input.boardId||
+      primaryFields[0]?.id!==operation.fieldId||primaryFields[0]?.kind!=="text"||
+      primaryFields[0]?.primary!==true||primaryFields[0]?.computeFromFieldId!=null))
+      throw new TypedRecordFieldInvalid();
     const prior=await tx.one(app.typedPatchReceipts.where({id:operation.receiptId}));
     if(prior){
       if(prior.fingerprint!==operation.fingerprint ||
@@ -159,7 +165,7 @@ export async function patchTypedRecord(
       throw new TypedRecordSchemaConflict();
     if(record.version!==input.expectedVersion)
       throw new TypedRecordVersionConflict();
-    const fields=await tx.all(app.typedFields.where({datasetId:input.datasetId}));
+    const fields=primaryFields??await tx.all(app.typedFields.where({datasetId:input.datasetId}));
     if((fields.length!==1 && fields.length!==2) ||
       fields.some(f=>f.boardId!==input.boardId))
       throw new TypedRecordFieldInvalid();

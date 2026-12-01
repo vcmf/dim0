@@ -78,6 +78,39 @@ Disable sharing alone and rebuild; table/row Data and ordinary board invites
 still work, share routes return 404, and the stored catalog is unchanged.
 No public endpoint or production data are used.
 
+## Optional native row editing
+
+Set PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING=1 at backend startup and
+VITE_DIM0_PERSISTENT_NATIVE_ROW_EDITING=1 at native build, in addition to
+the validated persistent text-catalog profile. Both default off; this is
+a private staging increment, not a production deployment.
+
+Direct board Owners and Editors can edit existing rows of active tables
+with exactly one primary text field. Editors can list and query only
+eligible saved views; Viewer and nonmember access is denied. Creation,
+sharing and view management remain Owner-only. No MCP tool or OAuth scope,
+QA gate, Jazz schema, migration or permissions artifact is changed.
+
+The browser submits the selected record, field, schema revision, record
+revision and stable request ID to the existing serializable patch authority.
+A stale revision receives HTTP 409, preserves the other session's committed
+value and retains the draft in the mounted Data panel. Save stays disabled
+until the user explicitly selects the refreshed row to review its current
+revision, then chooses to save again. A conflict draft is not guaranteed to
+survive navigation or reload. An unknown commit outcome instead preserves
+the exact request in the existing account/board-scoped same-tab retry journal.
+
+Reproduce against a separate, isolated HTTPS fixture:
+```sh
+pnpm test:native:row-editing
+# Installed Helium on macOS:
+pnpm test:native:row-editing --helium
+```
+The three-session rehearsal exercises native Owner setup, Editor mutation,
+concurrent stale save and retained draft, explicit review without a write,
+Viewer denial, and denial after an Editor is downgraded. The old QA patch
+route stays disabled. No public endpoint or production store is used.
+
 ## Optional persistent MCP table creation (#33)
 
 Set PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE=1 with the validated persistent

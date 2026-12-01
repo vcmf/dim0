@@ -44,3 +44,10 @@ export function persistentMcpTableCreateEnabled(env:NodeJS.ProcessEnv=process.en
   if(!persistentTextCatalogEnabled(env))throw new Error("INVALID_PERSISTENT_MCP_TABLE_CREATE_PROFILE");
   return true;
 }
+
+/** Browser-only primary text row editing, independent of sharing and MCP. */
+export function persistentNativeRowEditingEnabled(env:NodeJS.ProcessEnv=process.env):boolean{
+  if(env.PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING!=="1")return false;
+  if(!persistentTextCatalogEnabled(env))throw new Error("INVALID_PERSISTENT_NATIVE_ROW_EDITING_PROFILE");
+  return true;
+}

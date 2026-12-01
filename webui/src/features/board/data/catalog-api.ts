@@ -9,6 +9,7 @@ export type TableRequest = {
 export type RowRequest = {
   board_id: string; dataset_id: string; field_id: string; schema_version: number; request_id: string; value: string
 }
+export type RowPatchRequest = RowRequest & { record_id: string; expected_version: number }
 export type SaveViewRequest = {
   board_id: string; dataset_id: string
   definition: {
@@ -29,6 +30,18 @@ export async function addRow(input: RowRequest, signal: AbortSignal) {
     .parse(await request("rows/create", signal, input))
   if (result.datasetId !== input.dataset_id || result.fieldId !== input.field_id ||
       result.schemaVersion !== input.schema_version) throw new Error("Row response mismatch")
+  return result
+}
+/** Versioned primary-text update; validate the authority receipt before reporting success. */
+export async function patchRow(input: RowPatchRequest, signal: AbortSignal) {
+  const result = receipt.extend({ boardId: uuid, datasetId: uuid, recordId: uuid, updatedBy: uuid,
+    schemaVersion: z.number().int().positive(), previousVersion: z.number().int().positive(),
+    version: z.number().int().positive(), cells: z.record(z.string(), z.unknown()) })
+    .parse(await request("rows/patch", signal, input))
+  if (result.boardId !== input.board_id || result.datasetId !== input.dataset_id ||
+      result.recordId !== input.record_id || result.schemaVersion !== input.schema_version ||
+      result.previousVersion !== input.expected_version || result.version !== input.expected_version + 1 ||
+      result.cells[input.field_id] !== input.value) throw new Error("Row patch response mismatch")
   return result
 }
 export async function saveView(input: SaveViewRequest, signal: AbortSignal) {

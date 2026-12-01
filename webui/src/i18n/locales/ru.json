@@ -210,5 +210,15 @@
   "Welcome back!": "С возвращением!",
   "Create your account": "Создайте аккаунт",
   "Sign in to continue to your workspace": "Войдите, чтобы продолжить работу",
-  "Start organizing your chats and boards": "Организуйте свои чаты и доски"
+  "Start organizing your chats and boards": "Организуйте свои чаты и доски",
+  "Actions": "Действия",
+  "Edit row": "Редактировать строку",
+  "Edit row {{name}}": "Изменить строку: {{name}}",
+  "Save row": "Сохранить строку",
+  "Cancel edit": "Отменить редактирование",
+  "Retry Save row": "Повторить сохранение строки",
+  "Row updated.": "Строка обновлена.",
+  "Edit primary text rows on this board.": "Редактируйте строки с основным текстовым полем на этой доске.",
+  "Saved value at revision {{version}}": "Сохранённое значение (версия {{version}})",
+  "Another session changed this row. Your draft is kept. Review the latest row before saving again.": "Другой сеанс изменил эту строку. Черновик сохранён. Просмотрите актуальную версию строки перед повторным сохранением."
 }

@@ -27,7 +27,7 @@ import {
 } from "./typed-record-patch.ts";
 import {qaHttpsCatalogBoardAllowed,qaHttpsCatalogProfile} from "./qa-https-catalog-profile.ts";
 import {typedRecordQaEnabled} from "./typed-record-qa-gate.ts";
-import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled} from "./persistent-text-catalog.ts";
+import {persistentTextCatalogEnabled,persistentFilteredSharingEnabled,persistentNativeRowEditingEnabled} from "./persistent-text-catalog.ts";
 import {createTextTable,addTextRow,
   TypedCatalogInvalid,TypedCatalogConflict,
   TypedCatalogLimit,TypedCatalogCommitUnknown
@@ -35,7 +35,7 @@ import {createTextTable,addTextRow,
 import {
   createSavedTypedView,changeSavedTypedView,issueTypedViewShare,
   revokeTypedViewShare,querySavedTypedView,
-  listOwnerSavedTypedViews,listOwnerTypedViewShares,
+  listOwnerSavedTypedViews,listEditorSavedTypedViews,listOwnerTypedViewShares,
   TypedViewAccessDenied,TypedViewUnsupported,TypedViewCursorChanged,
   TypedViewNotFound,TypedViewVersionConflict
 } from "./typed-shared-view.ts";
@@ -362,6 +362,40 @@ export async function privateBoardRequest(
         schemaVersion:parsed.schema_version,
         fieldId:parsed.field_id,value:parsed.value
       }),201);
+    }
+    // Explicit browser-only edit projection; existing owner and share routes
+    // retain their previous permissions and the QA patch route stays disabled.
+    if(pathname==="/patchboard-private/api/records/editable-views"&&request.method==="GET"){
+      if(!persistentNativeRowEditingEnabled())return json({error:"Not found"},404);
+      const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
+      return json(await listEditorSavedTypedViews(db,{boardId,actorId:accountId}));
+    }
+    if(pathname==="/patchboard-private/api/records/editable-view-query"&&request.method==="POST"){
+      if(!persistentNativeRowEditingEnabled())return json({error:"Not found"},404);
+      const input=z.object({
+        board_id:boardIdSchema,dataset_id:boardIdSchema,view_id:boardIdSchema,
+        page_size:z.number().int().min(1).max(20),cursor:z.string().max(20000).optional(),
+      }).strict().parse(await safeJson(request,32_000));
+      return json(await querySavedTypedView(db,privateAuthDatabase(),{
+        boardId:input.board_id,datasetId:input.dataset_id,viewId:input.view_id,
+        editorActorId:accountId,verifiedSubjectId:session.user.id,channel:"browser",
+        pageSize:input.page_size,cursor:input.cursor
+      }));
+    }
+    if(pathname==="/patchboard-private/api/records/rows/patch"&&request.method==="POST"){
+      if(!persistentNativeRowEditingEnabled())return json({error:"Not found"},404);
+      const input=z.object({
+        board_id:boardIdSchema,dataset_id:boardIdSchema,record_id:boardIdSchema,
+        field_id:boardIdSchema,schema_version:z.number().int().positive(),
+        expected_version:z.number().int().positive(),request_id:requestSchema,
+        value:z.string().max(2000)
+      }).strict().parse(await safeJson(request,20_480));
+      return json(await patchTypedRecord(db,{
+        boardId:input.board_id,datasetId:input.dataset_id,recordId:input.record_id,
+        actorId:accountId,schemaVersion:input.schema_version,
+        expectedVersion:input.expected_version,requestId:input.request_id,
+        set:{[input.field_id]:input.value}
+      },{primaryTextOnly:true}));
     }
     // Owner Data picker for the explicit catalog profiles. This GET
     // never exposes token hashes, records, credentials or member lists.

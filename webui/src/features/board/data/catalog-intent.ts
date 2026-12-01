@@ -11,6 +11,7 @@ const row = z.object({
   board_id: uuid, dataset_id: uuid, field_id: uuid,
   schema_version: z.number().int().positive(), request_id: requestId, value: z.string().max(2000),
 }).strict()
+const rowEdit = row.extend({ record_id: uuid, expected_version: z.number().int().positive() }).strict()
 const view = z.object({
   board_id: uuid, dataset_id: uuid,
   definition: z.object({
@@ -23,6 +24,7 @@ const view = z.object({
 const intentSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("table"), input: table }).strict(),
   z.object({ kind: z.literal("row"), input: row, viewId: uuid }).strict(),
+  z.object({ kind: z.literal("row-edit"), input: rowEdit, viewId: uuid }).strict(),
   z.object({ kind: z.literal("view-review"), input: view, viewId: uuid, reviewId: uuid }).strict(),
 ])
 export type CatalogIntent = z.infer<typeof intentSchema>
