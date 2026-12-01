@@ -10,6 +10,7 @@
     "./note-defaults": "./note-defaults.ts",
     "./canvas-note-templates.json": "./canvas-note-templates.json",
     "./canvas-folder-limits.json": "./canvas-folder-limits.json",
+    "./canvas-link-template.json": "./canvas-link-template.json",
     "./jazz.permissions.json": "./jazz.permissions.json",
     "./private.permissions.json": "./private.permissions.json"
   },

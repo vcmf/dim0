@@ -28,7 +28,7 @@ export class CanvasInvalid extends Error {
 
 /** Stable, caller-actionable hierarchy denials, identical across adapters. */
 export class CanvasHierarchyConflict extends Error {
-  constructor(readonly code: "USE_MOVE_CANVAS_ENTITIES" | "FOLDER_NOT_EMPTY" | "FOLDER_TYPE_IMMUTABLE") {
+  constructor(readonly code: "USE_MOVE_CANVAS_ENTITIES" | "FOLDER_NOT_EMPTY" | "FOLDER_TYPE_IMMUTABLE" | "ENTITY_HAS_LINKS") {
     super(code); this.name = "CanvasHierarchyConflict";
   }
 }
@@ -180,10 +180,39 @@ async function validateCanvasCreatePlacement(reader: Pick<Db, "one" | "all">, bo
   if (count >= folderLimits.maxFoldersPerLayer) throw new CanvasInvalid("Maximum folders per layer reached");
 }
 
+/** Resolve attached endpoints in the same transaction as link creation/update.
+ * Legacy free endpoints retain their empty-string sentinel. Typed links require both.
+ */
+async function validateCanvasLinkEndpoints(reader: Pick<Db, "one">, boardId: string,
+  payload: CanvasPayload, inferParent: boolean) {
+  const endpoints: CanvasEntity[] = [];
+  for (const field of ["source", "target"] as const) {
+    const id = payload[field];
+    if (id === "" && !inferParent) continue;
+    if (typeof id !== "string" || !canvasEntityIdPattern.test(id)) throw new CanvasInvalid("Invalid link endpoint");
+    const row = await reader.one(app.canvasEntities.where({ id: jazzCanvasStorageId(id) }));
+    if (!row || row.boardId !== boardId) throw new CanvasPermissionDenied();
+    if (row.kind !== "node") throw new CanvasInvalid("Link endpoint must be a node");
+    const node = projectCanvasEntity(row);
+    payload[field] = node.id;
+    endpoints.push(node);
+  }
+  if (inferParent) {
+    const parent = endpoints[0]!.payload.parentId ?? null;
+    if (parent !== (endpoints[1]!.payload.parentId ?? null))
+      throw new CanvasInvalid("Link endpoints must be in the same folder");
+    if (parent === null) delete payload.parentId;
+    else payload.parentId = parent;
+  }
+  for (const node of endpoints)
+    if ((node.payload.parentId ?? null) !== (payload.parentId ?? null))
+      throw new CanvasInvalid("Link and endpoints must be in the same folder");
+}
+
 /** Atomically create a complete node/link with its original Dim0 ID. */
 export async function createCanvasEntity(
   db: Db,
-  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload },
+  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload; inferLinkParent?: boolean },
 ): Promise<CanvasEntity> {
   validateCanvasPayload(input.boardId, input.kind, input.payload);
   const payload = { ...input.payload };
@@ -191,6 +220,7 @@ export async function createCanvasEntity(
   const result = await db.serializableTransaction(async (tx) => {
     await checkAccess(tx, input.boardId, input.actorId, true);
     if (await tx.one(app.canvasEntities.where({ id: storageId }))) throw new CanvasConflict();
+    if (input.kind === "link") await validateCanvasLinkEndpoints(tx, input.boardId, payload, input.inferLinkParent === true);
     if (payload.parentId != null || isCanvasFolder(input.kind, payload))
       await validateCanvasCreatePlacement(tx, input.boardId, input.kind, payload);
     tx.insert(app.canvasEntities, {
@@ -223,12 +253,14 @@ export async function updateCanvasEntity(
       throw new CanvasHierarchyConflict("USE_MOVE_CANVAS_ENTITIES");
     if (isCanvasFolder(entity.kind, previous) !== isCanvasFolder(entity.kind, input.payload))
       throw new CanvasHierarchyConflict("FOLDER_TYPE_IMMUTABLE");
+    const payload = { ...input.payload };
+    if (entity.kind === "link") await validateCanvasLinkEndpoints(tx, input.boardId, payload, false);
     const version = entity.version + 1;
     tx.update(app.canvasEntities, jazzCanvasStorageId(input.id), {
-      payload: input.payload, version, updatedBy: input.actorId,
+      payload, version, updatedBy: input.actorId,
     });
     return { id: input.id, boardId: input.boardId, kind: entity.kind,
-      payload: input.payload, version, updatedBy: input.actorId };
+      payload, version, updatedBy: input.actorId };
   });
   await result.wait({ timeoutMs: 10_000 });
   return result.value;
@@ -253,6 +285,16 @@ export async function deleteCanvasEntity(
         return typeof parent === "string" && canvasEntityIdPattern.test(parent) &&
           jazzCanvasStorageId(parent) === key;
       })) throw new CanvasHierarchyConflict("FOLDER_NOT_EMPTY");
+    }
+    if (entity.kind === "node") {
+      const links = await tx.all(app.canvasEntities.where({ boardId: input.boardId, kind: "link" }).limit(501));
+      if (links.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+      const key = jazzCanvasStorageId(input.id);
+      if (links.some(row => {
+        const payload = projectCanvasEntity(row).payload;
+        return [payload.source, payload.target].some(end =>
+          typeof end === "string" && canvasEntityIdPattern.test(end) && jazzCanvasStorageId(end) === key);
+      })) throw new CanvasHierarchyConflict("ENTITY_HAS_LINKS");
     }
     tx.delete(app.canvasEntities, jazzCanvasStorageId(input.id));
     // A deleted applet must not leak runtime state into a later node with the

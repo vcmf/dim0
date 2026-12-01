@@ -110,3 +110,8 @@ Both adapters expose `move_canvas_entities`, accepting 1–100 explicit entity I
 ### Eighth increment: hierarchy integrity and deletion (#50/#57)
 
 Generic replacement cannot alter a parent or convert a folder to/from another node type: it returns USE_MOVE_CANVAS_ENTITIES or FOLDER_TYPE_IMMUTABLE. Use the existing atomic move command, then read the current version before unrelated edits. Deleting a nonempty folder rejects with FOLDER_NOT_EMPTY inside the transaction, preserving children, links and folder version. Native chat exposes the same delete_canvas_entity command and asks for explicit approval; external MCP retains its destructive annotation. Empty folder deletion is supported; recursive deletion is intentionally excluded from MVP. Native manual canvas writes also fail closed with the hierarchy error instead of misleadingly reporting a stale version.
+
+
+### Ninth increment: typed connections (#52/#57)
+
+`link_notes` creates a directed attached connection with a caller-chosen UUID, canonical native link defaults, optional label, path and arrowheads. The existing renderer resolves unspecified offsets to node centers. The server transaction infers the common parent from both endpoints; raw attached link create/update also checks endpoint existence, board and layer. Existing free-point links retain their empty-string endpoint format. Connected nodes cannot be deleted until their incident links are removed (ENTITY_HAS_LINKS). Native chat and OAuth MCP share the same command, and paired browser acceptance checks native-created and MCP-created connection records, cross-layer rejection and independent Viewer readback after reload.
