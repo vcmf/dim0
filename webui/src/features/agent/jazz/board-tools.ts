@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -70,8 +70,21 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   if (!writable) return reads
   return [...reads,
     defineTool({
+      name: "link_notes",
+      description: "Connect two existing nodes in the same folder using a fresh UUID. Optional label, path style and arrowheads. Read that ID before retrying an uncertain creation.",
+      parameters: z.object({ id: entityId, source_id: entityId, target_id: entityId, label: z.string().max(2000).optional(),
+        path_style: z.enum(["bezier", "straight", "polyline"]).optional(),
+        source_arrowhead: z.enum(["none", "arrow", "barb", "arrow-filled"]).optional(),
+        target_arrowhead: z.enum(["none", "arrow", "barb", "arrow-filled"]).optional(),
+      }).strict(),
+      run: async input => {
+        checkScope()
+        return createJazzLink(boardId, input)
+      },
+    }),
+    defineTool({
       name: "delete_canvas_entity",
-      description: "Delete a node or link using its current version and explicit user approval. Nonempty folders cannot be deleted; move or delete their children first. Read the entity before deleting.",
+      description: "Delete a node or link using its current version and explicit user approval. Nonempty folders cannot be deleted; move or delete their children first. Delete incident links before deleting connected nodes. Read the entity before deleting.",
       parameters: z.object({ entity_id: entityId, expected_version: z.number().int().positive() }).strict(),
       run: async ({ entity_id, expected_version }, ctx) => {
         checkScope()

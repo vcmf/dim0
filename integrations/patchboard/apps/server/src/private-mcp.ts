@@ -2,6 +2,7 @@ import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
 import { moveCanvasEntities, moveCanvasInput, canvasReparentIdentity } from "./canvas-reparent.ts";
+import { createCanvasLink, createLinkInput } from "./canvas-link-create.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -350,6 +351,17 @@ async function executePrivateMcp(
     ...(board_id === grant.boardId ? { identity: canvasReparentIdentity(board_id, actorId, input) } : {}),
   }));
 
+  if (canWrite()) mcpServer.registerTool("link_notes", {
+    description: "Create a versioned connection between two existing nodes in the same folder. Use a fresh caller-chosen UUID; after an uncertain result read that ID before retrying. Optional label, path style and arrowheads.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: createLinkInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await createCanvasLink(db, board_id, actorId, input)); }
+    catch (error) { return canvasFailure(error); }
+  }, undefined, { tool: "link_notes" }));
+
   if (canWrite()) mcpServer.registerTool("create_folder", {
     description: "Create a navigable folder with a fresh UUID, title and coordinates. Optional parent_id selects its parent folder; omit for root. Existing depth and per-layer limits apply.",
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -487,7 +499,7 @@ async function executePrivateMcp(
     });
 
   if (canWrite()) mcpServer.registerTool("delete_canvas_entity", {
-    description: "Delete a node/link by UUID with a current version check. Destructive action. FOLDER_NOT_EMPTY means move or delete the children first.",
+    description: "Delete a node/link by UUID with a current version check. Destructive action. FOLDER_NOT_EMPTY means move or delete the children first. ENTITY_HAS_LINKS means delete incident links first.",
     annotations: { readOnlyHint: false, destructiveHint: true },
     inputSchema: z.object({
       board_id: boardId, entity_id: canvasId,

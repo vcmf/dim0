@@ -55,6 +55,15 @@ and preserves content, geometry and applet state. Reuse an identical request
 ID only for an identical retry. On conflict, re-read; never replay a stale move
 under a new request ID without considering intervening edits.
 
+## Connect two nodes
+
+Use `link_notes` with `board_id`, a fresh UUID `id`, `source_id`, `target_id`,
+and optionally `label`, `path_style` (bezier/straight/polyline),
+`source_arrowhead` and `target_arrowhead` (none/arrow/barb/arrow-filled).
+Both endpoints must already exist in the same folder and board; the parent
+is inferred. Read the supplied ID after an uncertain create. A connected
+node returns ENTITY_HAS_LINKS on deletion; remove incident links first.
+
 ## Delete a canvas entity
 
 Read the entity and its current version first; use `delete_canvas_entity`

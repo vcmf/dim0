@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -296,6 +296,48 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(deleteTurn,3)
   assert.deepEqual(await call("get_canvas_entity",{entity_id:nested}),externalMoved)
   console.log("NATIVE_HIERARCHY_INTEGRITY_PASS",JSON.stringify({nonemptyDeniedBoth:true,rawParentDenied:true,emptyDelete:true,childPreserved:true}))
+  const forwardLink=randomUUID(), reverseLink=randomUUID()
+  const linkInput={id:forwardLink,source_id:id,target_id:sheet,label:"Dependency",path_style:"straight"}
+  let linkTurn=0, reverseRecord
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(linkTurn++===0){
+      delta={tool_calls:[{index:0,id:"link-1",type:"function",function:{name:"link_notes",arguments:JSON.stringify(linkInput)}}]}
+    }else if(linkTurn===2){
+      const linked=JSON.parse(model.messages.at(-1).content)
+      assert.equal(linked.version,1)
+      assert.equal(linked.payload.source,id)
+      assert.equal(linked.payload.target,sheet)
+      assert.equal(linked.payload.style.pathStyle,"straight")
+      assert.equal(linked.payload.label.markdown,"Dependency")
+      assert.deepEqual(linked,await call("get_canvas_entity",{entity_id:forwardLink}))
+      reverseRecord=await call("link_notes",{id:reverseLink,source_id:sheet,target_id:id,label:"Reverse",target_arrowhead:"barb"})
+      delta={tool_calls:[{index:0,id:"link-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:reverseLink})}}]}
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),reverseRecord)
+      delta={content:"Connection parity complete."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Connect these two existing root notes")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Connection parity complete.",{timeout:30000})
+  assert.equal(linkTurn,3)
+  const badLink=await client.callTool({name:"link_notes",arguments:{board_id:board,id:randomUUID(),source_id:nested,target_id:sheet}})
+  assert.equal(badLink.isError,true)
+  assert.match(badLink.content[0].text,/INVALID_ENTITY/)
+  const linkedDelete=await client.callTool({name:"delete_canvas_entity",arguments:{board_id:board,entity_id:id,expected_version:2}})
+  assert.equal(linkedDelete.isError,true)
+  assert.equal(linkedDelete.content[0].text,"ENTITY_HAS_LINKS")
+  await viewer.page.goto(origin+"/boards/"+board)
+  await viewer.page.reload()
+  const linkRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+reverseLink)
+  assert.equal(linkRead.status,200)
+  assert.deepEqual(linkRead.body,reverseRecord)
+  console.log("NATIVE_LINK_PARITY_PASS",JSON.stringify({nativeVersion:1,mcpVersion:1,sameRecords:true,viewerReload:true,crossLayerDenied:true,linkedDeleteDenied:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)

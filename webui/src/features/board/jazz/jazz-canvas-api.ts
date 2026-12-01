@@ -57,7 +57,7 @@ async function jsonRequest<T>(
     const code = body?.error
     // Surface only documented domain errors, never arbitrary server content.
     throw new JazzCanvasApiError(response.status, operation,
-      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE"].includes(code) ? code : undefined)
+      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE", "ENTITY_HAS_LINKS"].includes(code) ? code : undefined)
   }
   return response.json() as Promise<T>
 }
@@ -207,4 +207,14 @@ export function moveJazzCanvasEntities(boardId: string, input: {
   parent_id: string | null; request_id: string;
 }) {
   return jsonRequest("move entities", "/move", { method: "POST", data: { board_id: boardId, ...input } })
+}
+
+/** Create a connection using the same semantic operation as OAuth MCP. */
+export function createJazzLink(boardId: string, input: {
+  id: string; source_id: string; target_id: string; label?: string;
+  path_style?: "bezier" | "straight" | "polyline";
+  source_arrowhead?: "none" | "arrow" | "barb" | "arrow-filled";
+  target_arrowhead?: "none" | "arrow" | "barb" | "arrow-filled";
+}): Promise<JazzCanvasRecord> {
+  return jsonRequest("link notes", "/create-link", { method: "POST", data: { board_id: boardId, ...input } })
 }

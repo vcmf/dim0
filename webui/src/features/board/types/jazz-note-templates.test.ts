@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { createDefaultNote } from "./note"
+import { createDefaultLink } from "./link"
 import { MAX_BOARD_DEPTH, NODE_LIMITS } from "../lib/board-limit"
 import { markdownNoteTypes } from "@/features/agent/jazz/board-tools"
 
@@ -24,5 +25,12 @@ describe("Jazz typed note creation defaults", () => {
     const policy = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-schema/canvas-folder-limits.json")
     if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(policy, limits)
     expect(JSON.parse(readFileSync(policy, "utf8"))).toEqual(JSON.parse(limits))
+    const link = createDefaultLink("fixture", "source", "target")
+    const linkTemplate = Object.fromEntries(Object.entries(link).filter(([key]) =>
+      !["id", "graphUid", "source", "target", "createdAt", "parentId"].includes(key)))
+    const linkJson = JSON.stringify(linkTemplate, null, 2) + "\n"
+    const linkFile = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-schema/canvas-link-template.json")
+    if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(linkFile, linkJson)
+    expect(JSON.parse(readFileSync(linkFile, "utf8"))).toEqual(JSON.parse(linkJson))
   })
 })
