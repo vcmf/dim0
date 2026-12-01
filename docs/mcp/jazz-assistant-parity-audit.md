@@ -49,7 +49,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | update_canvas_entity | Pending | Full replacement with expected version |
 | patch_canvas_entity | Label change | Expected version plus stable request ID |
 | delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
-| get_applet_state, update_applet_state | Pending | Versioned applet state is independent of canvas source |
+| get_applet_state, update_applet_state | Implemented in the second increment. Native write, external read and stale external write tested | Versioned applet state is independent of canvas source |
 | read_typed_view | Pending | QA gate, read grant plus separate revocable view share |
 | patch_typed_record | Pending | QA gate, writable field policy and optimistic revision |
 | call-api-write | Pending | Only dataset.create.v1; feature enabled, current Owner, explicit table:create and board:write |
