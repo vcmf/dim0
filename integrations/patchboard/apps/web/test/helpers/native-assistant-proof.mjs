@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -255,6 +255,47 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(movedRead.status,200)
   assert.deepEqual(movedRead.body,externalMoved)
   console.log("NATIVE_REPARENT_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
+  const folderBefore=await call("get_canvas_entity",{entity_id:outer})
+  const blockedDelete=await client.callTool({name:"delete_canvas_entity",arguments:{board_id:board,entity_id:outer,expected_version:1}})
+  assert.equal(blockedDelete.isError,true)
+  assert.equal(blockedDelete.content[0].text,"FOLDER_NOT_EMPTY")
+  const rawMove=await client.callTool({name:"update_canvas_entity",arguments:{board_id:board,entity_id:nested,expected_version:3,payload:{...externalMoved.payload,parentId:inner}}})
+  assert.equal(rawMove.isError,true)
+  assert.equal(rawMove.content[0].text,"USE_MOVE_CANVAS_ENTITIES")
+  let deleteTurn=0
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(deleteTurn++===0){
+      delta={tool_calls:[{index:0,id:"delete-nonempty",type:"function",function:{name:"delete_canvas_entity",arguments:JSON.stringify({entity_id:outer,expected_version:1})}}]}
+    }else if(deleteTurn===2){
+      const result=JSON.parse(model.messages.at(-1).content)
+      assert.equal(result.ok,false)
+      assert.match(result.message,/FOLDER_NOT_EMPTY/)
+      assert.deepEqual(await call("get_canvas_entity",{entity_id:outer}),folderBefore)
+      assert.deepEqual(await call("get_canvas_entity",{entity_id:nested}),externalMoved)
+      delta={tool_calls:[{index:0,id:"delete-empty",type:"function",function:{name:"delete_canvas_entity",arguments:JSON.stringify({entity_id:inner,expected_version:1})}}]}
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),{id:inner,deleted:true})
+      const read=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+inner)
+      assert.equal(read.status,200)
+      assert.equal(read.body,null)
+      delta={content:"Folder deletion parity complete."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Try deleting the nonempty folder, then delete only the empty inner folder")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  for(let n=0;n<2;n++){
+    await expect(page.getByRole("alertdialog")).toBeVisible({timeout:30000})
+    await page.getByRole("button",{name:"Allow once",exact:true}).click()
+  }
+  await expect(page.getByRole("log")).toContainText("Folder deletion parity complete.",{timeout:30000})
+  assert.equal(deleteTurn,3)
+  assert.deepEqual(await call("get_canvas_entity",{entity_id:nested}),externalMoved)
+  console.log("NATIVE_HIERARCHY_INTEGRITY_PASS",JSON.stringify({nonemptyDeniedBoth:true,rawParentDenied:true,emptyDelete:true,childPreserved:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)

@@ -98,7 +98,7 @@ export const BoardView: React.FC = () => {
             level — like LocalBoardScreen does — so it survives the pill↔drawer
             swap; without it a browser-agent turn would await a confirm that can
             never be answered and hang forever. Only the browser engine gates. */}
-        {browserAgent && !jazzMode && <ToolConfirmDialog />}
+        {(browserAgent || jazzMode) && <ToolConfirmDialog />}
       </div>
     </div>
   )

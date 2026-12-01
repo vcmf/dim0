@@ -18,7 +18,7 @@ import { BoardRoleChangeError } from "@patchboard/account-domain/native-board-me
 import {
   canvasEntityIdPattern, canvasBoardRole, listCanvasEntities, getCanvasEntity, createCanvasEntity,
   updateCanvasEntity, deleteCanvasEntity,
-  CanvasPermissionDenied, CanvasConflict, CanvasInvalid, type CanvasPayload,
+  CanvasPermissionDenied, CanvasConflict, CanvasInvalid, CanvasHierarchyConflict, type CanvasPayload,
 } from "./canvas-entity-service.ts";
 import { getSharedAppletState, saveSharedAppletState } from "./applet-state-service.ts";
 import { patchCanvasMarkdown, canvasFieldPatchSchema, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
@@ -663,6 +663,7 @@ export async function privateBoardRequest(
     if (error instanceof DemoBoardMissing) return json({ error: "Board unavailable" }, 404);
     if (error instanceof RequestIdConflict) return json({ error: "Request ID conflict" }, 409);
     if (error instanceof CanvasPermissionDenied) return json({ error: "Canvas access denied" }, 403);
+    if (error instanceof CanvasHierarchyConflict) return json({ error: error.code }, 409);
     if (error instanceof CanvasConflict) return json({ error: "Canvas version conflict" }, 409);
     if (error instanceof CanvasPatchRequestConflict) return json({error:"Request ID conflict"},409);
     if (error instanceof CanvasPatchCommitUnknown) return json({error:"Commit outcome unknown",request_id:error.requestId,retry_same_request_only:true},503);

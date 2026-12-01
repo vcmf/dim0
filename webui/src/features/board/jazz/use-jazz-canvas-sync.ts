@@ -168,10 +168,10 @@ export function useJazzCanvasSync(
               // No blind version retry: a 409 means an external agent or human
               // edited the same entity. Keep the local scene intact for review.
               const detail = error instanceof JazzCanvasApiError
-                ? `Jazz ${error.operation} HTTP ${error.status}`
+                ? (error.code ?? `Jazz ${error.operation} HTTP ${error.status}`)
                 : "Jazz write failed"
               callbacksRef.current.onRole("viewer")
-              callbacksRef.current.onError(error instanceof JazzCanvasApiError && error.status === 409
+              callbacksRef.current.onError(error instanceof JazzCanvasApiError && error.status === 409 && !error.code
                 ? `${detail}. Another person or agent changed this card first. Editing suspended; copy your unsaved board draft before reloading. No changes were automatically overwritten.`
                 : `${detail}. Editing suspended; local unsaved changes were not discarded. Copy a draft before refreshing.`
               )

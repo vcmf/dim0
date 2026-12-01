@@ -26,6 +26,13 @@ export class CanvasInvalid extends Error {
   constructor(message: string) { super(message); this.name = "CanvasInvalid"; }
 }
 
+/** Stable, caller-actionable hierarchy denials, identical across adapters. */
+export class CanvasHierarchyConflict extends Error {
+  constructor(readonly code: "USE_MOVE_CANVAS_ENTITIES" | "FOLDER_NOT_EMPTY" | "FOLDER_TYPE_IMMUTABLE") {
+    super(code); this.name = "CanvasHierarchyConflict";
+  }
+}
+
 /** Dim0 emits 32-character UUIDs; Jazz requires canonical 36-character keys. */
 export const canvasEntityIdPattern =
   /^(?:[a-f0-9]{32}|[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})$/i;
@@ -209,6 +216,13 @@ export async function updateCanvasEntity(
     if (entity.version !== input.expectedVersion) throw new CanvasConflict();
     validateCanvasPayload(input.boardId, entity.kind, input.payload);
     if (input.payload.id !== input.id) throw new CanvasInvalid("Cannot change entity ID");
+    const previous = projectCanvasEntity(entity).payload;
+    // The generic replacement contract cannot bypass the atomic, receipt-backed
+    // move command. Require a separate move even when the caller edits content.
+    if ((previous.parentId ?? null) !== (input.payload.parentId ?? null))
+      throw new CanvasHierarchyConflict("USE_MOVE_CANVAS_ENTITIES");
+    if (isCanvasFolder(entity.kind, previous) !== isCanvasFolder(entity.kind, input.payload))
+      throw new CanvasHierarchyConflict("FOLDER_TYPE_IMMUTABLE");
     const version = entity.version + 1;
     tx.update(app.canvasEntities, jazzCanvasStorageId(input.id), {
       payload: input.payload, version, updatedBy: input.actorId,
@@ -230,6 +244,16 @@ export async function deleteCanvasEntity(
     const entity = await tx.one(app.canvasEntities.where({ id: jazzCanvasStorageId(input.id) }));
     if (!entity || entity.boardId !== input.boardId) throw new CanvasPermissionDenied();
     if (entity.version !== input.expectedVersion) throw new CanvasConflict();
+    if (isCanvasFolder(entity.kind, projectCanvasEntity(entity).payload)) {
+      const rows = await tx.all(app.canvasEntities.where({ boardId: input.boardId }).limit(501));
+      if (rows.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+      const key = jazzCanvasStorageId(input.id);
+      if (rows.some(row => {
+        const parent = projectCanvasEntity(row).payload.parentId;
+        return typeof parent === "string" && canvasEntityIdPattern.test(parent) &&
+          jazzCanvasStorageId(parent) === key;
+      })) throw new CanvasHierarchyConflict("FOLDER_NOT_EMPTY");
+    }
     tx.delete(app.canvasEntities, jazzCanvasStorageId(input.id));
     // A deleted applet must not leak runtime state into a later node with the
     // same ID. This cleanup is atomic with its authoritative Canvas deletion.

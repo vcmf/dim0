@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -69,6 +69,23 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name: "delete_canvas_entity",
+      description: "Delete a node or link using its current version and explicit user approval. Nonempty folders cannot be deleted; move or delete their children first. Read the entity before deleting.",
+      parameters: z.object({ entity_id: entityId, expected_version: z.number().int().positive() }).strict(),
+      run: async ({ entity_id, expected_version }, ctx) => {
+        checkScope()
+        if (!ctx.confirmTool || await ctx.confirmTool({ name: "delete_canvas_entity", args: { entity_id, expected_version } }) === "deny")
+          return { error: "user_declined" }
+        checkScope()
+        try {
+          return await deleteJazzCanvasEntity(boardId, entity_id, expected_version)
+        } catch (error) {
+          if (error instanceof JazzCanvasApiError && error.code) return { error: error.code }
+          throw error
+        }
+      },
+    }),
     defineTool({
       name: "move_canvas_entities",
       description: "Atomically move 1-100 versioned entities to a folder or root (null). Include connected endpoints and their links together. Select folder roots without descendants. Reuse request_id only for identical retries.",

@@ -23,7 +23,7 @@ import { auth } from "./private-auth/auth.ts";
 import {
   canvasEntityIdPattern, listCanvasEntities, getCanvasEntity, createCanvasEntity,
   updateCanvasEntity, deleteCanvasEntity,
-  CanvasPermissionDenied, CanvasConflict, CanvasInvalid, type CanvasPayload,
+  CanvasPermissionDenied, CanvasConflict, CanvasInvalid, CanvasHierarchyConflict, type CanvasPayload,
 } from "./canvas-entity-service.ts";
 import { getSharedAppletState, saveSharedAppletState } from "./applet-state-service.ts";
 import { patchCanvasMarkdown, canvasFieldPatchSchema, canvasPatchOperationIdentity, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
@@ -280,6 +280,7 @@ async function executePrivateMcp(
       : error instanceof CanvasPatchRequestConflict ? "REQUEST_ID_CONFLICT"
       : error instanceof CanvasPatchCommitUnknown ? "COMMIT_OUTCOME_UNKNOWN: retry same request_id"
       : error instanceof CanvasPermissionDenied ? "BOARD_ACCESS_DENIED"
+      : error instanceof CanvasHierarchyConflict ? error.code
       : error instanceof CanvasConflict ? "VERSION_CONFLICT"
       : error instanceof CanvasInvalid ? "INVALID_ENTITY"
       : error instanceof PersistedWriteRejectedError ? "WRITE_REJECTED"
@@ -388,7 +389,7 @@ async function executePrivateMcp(
   },undefined,{tool:"create_canvas_entity"}));
 
   if (canWrite()) mcpServer.registerTool("update_canvas_entity", {
-    description: "Replace a Dim0 node/link payload with a version check; always read the current entity first.",
+    description: "Replace a Dim0 node/link payload with a version check; always read first. Parent changes must use move_canvas_entities; folder type cannot be converted.",
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: z.object({
       board_id: boardId, entity_id: canvasId,
@@ -486,7 +487,7 @@ async function executePrivateMcp(
     });
 
   if (canWrite()) mcpServer.registerTool("delete_canvas_entity", {
-    description: "Delete a node/link by UUID with a current version check. Destructive action.",
+    description: "Delete a node/link by UUID with a current version check. Destructive action. FOLDER_NOT_EMPTY means move or delete the children first.",
     annotations: { readOnlyHint: false, destructiveHint: true },
     inputSchema: z.object({
       board_id: boardId, entity_id: canvasId,
