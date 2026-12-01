@@ -1,3 +1,4 @@
+import {createCanvasArtifact,writeArtifactInput} from "./canvas-artifact.ts";
 import {describeCanvasBoard} from "./canvas-entity-service.ts";
 import {formatCanvasEntity,formatCanvasInput,canvasFormatIdentity} from "./canvas-format.ts";
 import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput,canvasDocumentIdentity} from "./canvas-document.ts";
@@ -402,7 +403,7 @@ async function executePrivateMcp(
   }));
 
   if(canWrite())mcpServer.registerTool("format_canvas_entity",{
-    description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves unrelated payload, group, content and runtime state. Read the current entity first; supply stable request_id. Use link endpoints to reconnect at node centers.",
+    description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves unrelated payload, group, content and runtime state. Read the current entity first; supply stable request_id. Use endpoints for node centers or connector_anchors for free points/local offsets/control point; image_reference replaces an image reference, ink_stroke replaces normalized ink geometry.",
     annotations:{readOnlyHint:false,destructiveHint:false},
     inputSchema:formatCanvasInput.extend({board_id:boardId}),
   },async({board_id,...input})=>withWriteLease(async()=>{
@@ -438,14 +439,25 @@ async function executePrivateMcp(
     ...(board_id === grant.boardId ? { identity: canvasGroupIdentity(board_id, actorId, input) } : {}),
   }));
 
+  if(canWrite())mcpServer.registerTool("write_canvas_artifact",{
+    description:"Create an image reference or pressure-aware ink node with a fresh UUID, title and optional parent folder. Use approved HTTPS or small raster data URL; no upload or server fetch. Ink accepts world samples and stroke size. Read the UUID before retrying an uncertain creation.",
+    annotations:{readOnlyHint:false,destructiveHint:false},
+    inputSchema:writeArtifactInput.extend({board_id:boardId}),
+  },async({board_id,...input})=>withWriteLease(async()=>{
+    if(!admitted("board:write"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+    try{return output(await createCanvasArtifact(db,board_id,actorId,input,{beforeWriteSubmit}));}
+    catch(error){return canvasFailure(error);}
+  },undefined,{tool:"write_canvas_artifact"}));
+
   if (canWrite()) mcpServer.registerTool("link_notes", {
-    description: "Create a versioned connection between two existing nodes in the same folder. Use a fresh caller-chosen UUID; after an uncertain result read that ID before retrying. Optional label, path style and arrowheads.",
+    description: "Create a versioned connector using two same-folder node IDs or explicit anchors (free world points or node-local offsets), optional control_point and parent_id for free connectors. Use a fresh caller-chosen UUID; after an uncertain result read that ID before retrying. Optional label, path style and arrowheads.",
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: createLinkInput.extend({ board_id: boardId }),
   }, async ({ board_id, ...input }) => withWriteLease(async () => {
     if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
     if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
-    try { return output(await createCanvasLink(db, board_id, actorId, input)); }
+    try { return output(await createCanvasLink(db, board_id, actorId, input,{beforeWriteSubmit})); }
     catch (error) { return canvasFailure(error); }
   }, undefined, { tool: "link_notes" }));
 

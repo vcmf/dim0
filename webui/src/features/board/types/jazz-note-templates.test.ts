@@ -18,8 +18,16 @@ describe("Jazz typed note creation defaults", () => {
   it("keeps shared document search generated from the native chunker and index",()=>{
     execFileSync(process.execPath,["scripts/generate-jazz-document-search.mjs","--check"],{cwd:process.cwd()})
   })
+  it("keeps artifact and anchor schemas identical and the native ink engine pinned",()=>{
+    const browser=readFileSync(resolve(process.cwd(),"src/features/agent/jazz/artifact-tool-schemas.ts"),"utf8")
+    const server=readFileSync(resolve(process.cwd(),"../integrations/patchboard/apps/server/src/canvas-artifact-schemas.ts"),"utf8")
+    expect(browser).toBe(server)
+    const nativeLock=JSON.parse(readFileSync(resolve(process.cwd(),"package-lock.json"),"utf8"))
+    const serverPackage=JSON.parse(readFileSync(resolve(process.cwd(),"../integrations/patchboard/apps/server/package.json"),"utf8"))
+    expect(serverPackage.dependencies["@canvas-harness/core"]).toBe(nativeLock.packages["node_modules/@canvas-harness/core"].version)
+  })
   it("keeps the server templates identical to the canonical native note factory", () => {
-    const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const, "applet" as const].map(nodeType => {
+    const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const, "applet" as const, "image" as const, "ink" as const].map(nodeType => {
       const note = createDefaultNote({ boardId: "fixture", nodeType })
       const template = Object.fromEntries(Object.entries(note).filter(([key]) =>
         !["id", "graphUid", "createdAt", "roughSeed"].includes(key)))

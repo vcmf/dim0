@@ -1,3 +1,5 @@
+import type {z} from "zod"
+import type {writeArtifactInput,connectorAnchorsInput} from "@/features/agent/jazz/artifact-tool-schemas"
 /**
  * Dim0 <-> Patchboard bridge. This is an authenticated HTTP transport over a
  * Jazz-backed domain service, never a second business-data store.
@@ -210,9 +212,14 @@ export function moveJazzCanvasEntities(boardId: string, input: {
   return jsonRequest("move entities", "/move", { method: "POST", data: { board_id: boardId, ...input } })
 }
 
+/** Create a canonical image or ink node. */
+export function createJazzArtifact(boardId:string,input:z.infer<typeof writeArtifactInput>):Promise<JazzCanvasRecord>{
+  return jsonRequest("create artifact","/create-artifact",{method:"POST",data:{board_id:boardId,...input}})
+}
+
 /** Create a connection using the same semantic operation as OAuth MCP. */
 export function createJazzLink(boardId: string, input: {
-  id: string; source_id: string; target_id: string; label?: string;
+  id:string; source_id?:string; target_id?:string; anchors?:z.infer<typeof connectorAnchorsInput>;parent_id?:string|null;label?:string;
   path_style?: "bezier" | "straight" | "polyline";
   source_arrowhead?: "none" | "arrow" | "barb" | "arrow-filled";
   target_arrowhead?: "none" | "arrow" | "barb" | "arrow-filled";

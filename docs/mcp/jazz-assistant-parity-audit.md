@@ -47,14 +47,15 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | read_board | Canonical canvas read tools, not legacy shapes | Legacy collection migration/retirement decision required |
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list intentionally projects metadata, exact get returns committed record |
-| create_canvas_entity | Typed notes, slide frames, applets, folders, links and documents | Raw media/ink, free connectors and legacy executable payloads remain external-only |
+| create_canvas_entity | Typed notes, slide frames, applets, folders, links, documents, image references and ink | Arbitrary payloads, other media and legacy executable formats remain external-only |
 | write_note | Shared Markdown, slide frames and validated declarative applet creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
+| write_canvas_artifact | Shared typed image reference and freehand ink creation | Canonical native payload, existing ink geometry engine, caller UUID, valid folder parent |
 | create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
-| update_canvas_entity | Typed content, formatting, hierarchy, group, applet and document operations | Arbitrary raw replacement, media references and precise free-connector anchors remain MCP-only |
-| format_canvas_entity | Shared typed geometry, visual style, pinning, stacking, slide name and attached connector edits | Versioned allowlisted patch; preserves unrelated fields; stable receipt; same-layer endpoints |
+| update_canvas_entity | Typed content, formatting, hierarchy, group, applet and document operations | Arbitrary raw replacement and legacy executable/special metadata remain MCP-only |
+| format_canvas_entity | Shared typed geometry, style, pinning, stacking, slide name, image references, ink and connector anchor edits | Versioned allowlisted patch; preserves unrelated fields; stable receipt; same-layer endpoints |
 | patch_canvas_entity | Title, ordinary Markdown body and validated applet source change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | learn_generate_diagram | Shared versioned diagram guidance | Same canonical guide with Jazz-specific IDs and versions |
-| link_notes | Shared typed connection | Same-board/layer endpoint checks |
+| link_notes | Shared attached or free-anchor connection | Same-board/layer attached endpoint checks; explicit world points and local offsets |
 | group_canvas_entities | Shared versioned group/ungroup | Same-layer selection, receipt replay |
 | arrange_notes | Shared versioned layout/preview | Shared Dagre and mind-map math, bounded selection, receipt replay |
 | move_canvas_entities | Shared typed batch reparent; native and MCP readback in both directions | Versioned entities, explicit parent, stable request receipt, same board and incident link consistency |
@@ -273,3 +274,40 @@ read_board result and create_note receipt replay; native chat and MCP
 returned the identical imported entity at v1. The first attempted scripted
 journey exceeded the existing per-turn tool budget, so the migrated read
 was moved to a separate turn; the complete rerun passed.
+
+### Typed media, ink and connector anchors (MVP)
+
+The last raw-format increment covers these explicit operations without a generic
+raw-payload model tool:
+
+- `write_canvas_artifact` creates a canonical image-reference node (approved HTTPS
+  URL without userinfo or small raster data URL, optional caption, position and
+  size) or ink node (1–2000 world samples with pressure, stroke width and optional
+  geometry controls). Native and server schemas are drift-checked; the server
+  pins the same canvas-harness geometry implementation as the browser.
+- `format_canvas_entity` accepts `image_reference` to replace the reference and
+  optionally change or clear the caption; `ink_stroke` replaces pressure samples
+  and derived bounds together. Existing geometry/style operations move, scale
+  or recolor the resulting artifact. Type checks prevent using these patches
+  on unrelated nodes. Stable receipts and expected versions remain mandatory.
+- `link_notes` accepts the existing pair of attached node IDs or explicit
+  `anchors`. Each endpoint is either a node with optional local offset or a
+  free world point. Optional control point sets the canonical curve midpoint.
+  `format_canvas_entity.connector_anchors` replaces the endpoints; omitted
+  control point preserves it and null resets it. Attached endpoints must
+  remain in the same board/layer. Free connectors can be moved without
+  inventing attached nodes; existing link and group integrity rules still apply.
+
+Creation uses the existing caller UUID and transactional insert. After an
+uncertain create, read that UUID rather than generating another. These tools
+do not upload binary files, fetch media on the server, or promise arbitrary
+audio/video/file rendering, legacy HTML widgets/code execution, presentation
+ordering or special metadata editing. Raw compatibility remains available
+under its current permissions. The default paired inventory increases to 20;
+the disposable typed-data QA slice adds four, and list_boards remains a
+mapped board context rather than a redundant model tool.
+
+Scanned PDF OCR is deferred from MVP acceptance: the real Markdown upload
+and shared citation path already passed, while the existing configured PDF
+parser has not received a live scanned-file fixture. Live model inference
+remains separately unverified without an authorized provider key.

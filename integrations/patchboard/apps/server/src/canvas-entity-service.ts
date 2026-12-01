@@ -196,7 +196,19 @@ async function validateCanvasLinkEndpoints(reader: Pick<Db, "one">, boardId: str
   const endpoints: CanvasEntity[] = [];
   for (const field of ["source", "target"] as const) {
     const id = payload[field];
-    if (id === "" && !inferParent) continue;
+    if (id === "") {
+      if(inferParent){
+        const props=payload.properties;
+        const key=field==="source"?"startPoint":"endPoint";
+        const point=props&&typeof props==="object"&&!Array.isArray(props)?props[key]:null;
+        const value=point&&typeof point==="object"&&!Array.isArray(point)?point.position:null;
+        if(!point||typeof point!=="object"||Array.isArray(point)||point.isLocalOffset!==false||
+          !value||typeof value!=="object"||Array.isArray(value)||typeof value.x!=="number"||
+          typeof value.y!=="number"||!Number.isFinite(value.x)||!Number.isFinite(value.y))
+          throw new CanvasInvalid("Free connector end requires a world point");
+      }
+      continue;
+    }
     if (typeof id !== "string" || !canvasEntityIdPattern.test(id)) throw new CanvasInvalid("Invalid link endpoint");
     const row = await reader.one(app.canvasEntities.where({ id: jazzCanvasStorageId(id) }));
     if (!row || row.boardId !== boardId) throw new CanvasPermissionDenied();
@@ -205,10 +217,16 @@ async function validateCanvasLinkEndpoints(reader: Pick<Db, "one">, boardId: str
     payload[field] = node.id;
     endpoints.push(node);
   }
-  if (inferParent) {
+  if (inferParent && endpoints.length) {
     const parent = endpoints[0]!.payload.parentId ?? null;
-    if (parent !== (endpoints[1]!.payload.parentId ?? null))
+    if (endpoints.some(node=>(node.payload.parentId??null)!==parent))
       throw new CanvasInvalid("Link endpoints must be in the same folder");
+    if(Object.hasOwn(payload,"parentId")){
+      const explicit=payload.parentId??null;
+      if(explicit!==parent&&(typeof explicit!=="string"||typeof parent!=="string"||
+        jazzCanvasStorageId(explicit)!==jazzCanvasStorageId(parent)))
+        throw new CanvasInvalid("Link parent must match attached endpoint folder");
+    }
     if (parent === null) delete payload.parentId;
     else payload.parentId = parent;
   }
@@ -220,17 +238,20 @@ async function validateCanvasLinkEndpoints(reader: Pick<Db, "one">, boardId: str
 /** Atomically create a complete node/link with its original Dim0 ID. */
 export async function createCanvasEntity(
   db: Db,
-  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload; inferLinkParent?: boolean },
+  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload; inferLinkParent?: boolean; beforeWriteSubmit?:()=>void },
 ): Promise<CanvasEntity> {
   validateCanvasPayload(input.boardId, input.kind, input.payload);
   const payload = { ...input.payload };
   const storageId = jazzCanvasStorageId(payload.id as string);
+  input.beforeWriteSubmit?.();
   const result = await db.serializableTransaction(async (tx) => {
     await checkAccess(tx, input.boardId, input.actorId, true);
+    input.beforeWriteSubmit?.();
     if (await tx.one(app.canvasEntities.where({ id: storageId }))) throw new CanvasConflict();
     if (input.kind === "link") await validateCanvasLinkEndpoints(tx, input.boardId, payload, input.inferLinkParent === true);
     if (payload.parentId != null || isCanvasFolder(input.kind, payload))
       await validateCanvasCreatePlacement(tx, input.boardId, input.kind, payload);
+    input.beforeWriteSubmit?.();
     tx.insert(app.canvasEntities, {
       boardId: input.boardId, kind: input.kind, payload,
       version: 1, updatedBy: input.actorId,

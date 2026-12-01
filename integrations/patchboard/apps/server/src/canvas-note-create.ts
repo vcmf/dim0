@@ -4,8 +4,8 @@ import type { Db } from "jazz-tools";
 import templates from "@patchboard/jazz-schema/canvas-note-templates.json" with { type: "json" };
 import { canvasEntityIdPattern, createCanvasEntity, checkAccess, CanvasInvalid, type CanvasPayload } from "./canvas-entity-service.ts";
 
-type NoteType = Exclude<keyof typeof templates, "folder" | "applet">;
-export const markdownNoteTypes = Object.keys(templates).filter(type => type !== "folder" && type !== "applet") as [NoteType, ...NoteType[]];
+type NoteType = Exclude<keyof typeof templates, "folder" | "applet" | "image" | "ink">;
+export const markdownNoteTypes = Object.keys(templates).filter(type => type !== "folder" && type !== "applet" && type !== "image" && type !== "ink") as [NoteType, ...NoteType[]];
 const typedNoteTypes = [...markdownNoteTypes,"applet"] as const;
 const entityId = z.string().regex(canvasEntityIdPattern);
 

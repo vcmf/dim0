@@ -1171,5 +1171,161 @@
         "text": "python"
       }
     }
+  },
+  "image": {
+    "type": "note",
+    "version": 1,
+    "style": {
+      "type": "image",
+      "angle": 0,
+      "strokeColor": "#00000000",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "backgroundColor": "#00000000",
+      "fillStyle": "solid",
+      "textColor": "#000000",
+      "textStyle": "normal",
+      "opacity": 100,
+      "groupIds": [],
+      "roughness": 1,
+      "roundness": 0,
+      "fontFamily": "handwriting",
+      "fontSize": "M",
+      "textAlign": "center"
+    },
+    "minWidth": 320,
+    "minHeight": 180,
+    "properties": {
+      "nodePosition": {
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "position"
+      },
+      "nodeSize": {
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "type": "size"
+      },
+      "nodeZIndex": {
+        "number": 0,
+        "type": "number"
+      },
+      "emoji": {
+        "type": "icon",
+        "icon": {
+          "type": "emoji",
+          "emoji": ""
+        }
+      },
+      "pinned": {
+        "type": "boolean",
+        "boolean": false
+      },
+      "listOrder": {
+        "type": "number",
+        "number": 0
+      },
+      "url": {
+        "type": "url"
+      },
+      "imageUrl": {
+        "type": "image"
+      },
+      "iconData": {
+        "type": "icon"
+      },
+      "slideName": {
+        "type": "text"
+      },
+      "slideNumber": {
+        "type": "number"
+      },
+      "programmingLanguage": {
+        "type": "text",
+        "text": "python"
+      }
+    }
+  },
+  "ink": {
+    "type": "note",
+    "version": 1,
+    "style": {
+      "type": "ink",
+      "angle": 0,
+      "strokeColor": "#312d2b",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "backgroundColor": "#00000000",
+      "fillStyle": "solid",
+      "textColor": "#000000",
+      "textStyle": "normal",
+      "opacity": 100,
+      "groupIds": [],
+      "roughness": 0,
+      "roundness": 0,
+      "fontFamily": "handwriting",
+      "fontSize": "M",
+      "textAlign": "left"
+    },
+    "minWidth": 320,
+    "minHeight": 180,
+    "properties": {
+      "nodePosition": {
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "position"
+      },
+      "nodeSize": {
+        "size": {
+          "width": 320,
+          "height": 180
+        },
+        "type": "size"
+      },
+      "nodeZIndex": {
+        "number": 0,
+        "type": "number"
+      },
+      "emoji": {
+        "type": "icon",
+        "icon": {
+          "type": "emoji",
+          "emoji": ""
+        }
+      },
+      "pinned": {
+        "type": "boolean",
+        "boolean": false
+      },
+      "listOrder": {
+        "type": "number",
+        "number": 0
+      },
+      "url": {
+        "type": "url"
+      },
+      "imageUrl": {
+        "type": "image"
+      },
+      "iconData": {
+        "type": "icon"
+      },
+      "slideName": {
+        "type": "text"
+      },
+      "slideNumber": {
+        "type": "number"
+      },
+      "programmingLanguage": {
+        "type": "text",
+        "text": "python"
+      }
+    }
   }
 }

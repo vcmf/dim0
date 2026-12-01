@@ -106,7 +106,7 @@ export async function proveAcc051LiveTypedRecord({
     try{
       await connect();
       const tools=(await client.listTools()).tools.map(x=>x.name);
-      assert.equal(tools.length,24);
+      assert.equal(tools.length,25);
       assert.ok(tools.includes("write_note"));
       assert.ok(tools.includes("search_notes"));
       assert.ok(!tools.includes("patch_typed_record"));
@@ -161,7 +161,7 @@ export async function proveAcc051LiveTypedRecord({
     assert.ok(!readOnlyTools.includes("add_text_row"));
     assert.ok(viewerTools.includes("patch_typed_record"),
       "writer scoped but current viewer role cannot use it");
-    assert.equal(editorTools.length,27);
+    assert.equal(editorTools.length,28);
     assert.ok(editorTools.includes("write_note"));
     assert.ok(editorTools.includes("search_notes"));
     assert.ok(!readOnlyTools.includes("patch_typed_record"),
@@ -303,7 +303,7 @@ export async function proveAcc051LiveTypedRecord({
     assert.equal(reserved.length,10);
     assert.deepEqual(reserved,settled);
     assert.equal(ledger.prepare("SELECT count(*) AS n FROM patchboard_mcp_write_lease WHERE tool_name='patch_typed_record'").get().n,0);
-    console.log("QA_TYPED_ENABLED_LEASES_PASS",JSON.stringify({tools:editorTools.length,writeTools:16,reserved:reserved.length,settled:settled.length,readOnlyDirectDenied:true}));
+    console.log("QA_TYPED_ENABLED_LEASES_PASS",JSON.stringify({tools:editorTools.length,writeTools:17,reserved:reserved.length,settled:settled.length,readOnlyDirectDenied:true}));
     // Jazz SQLite permits only one server authority at a time. Release
     // the disposable server before opening the authoritative audit reader.
     ledger.close();

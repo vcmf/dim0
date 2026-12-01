@@ -1,3 +1,4 @@
+import {createCanvasArtifact,writeArtifactInput} from "./canvas-artifact.ts";
 import {formatCanvasEntity,formatCanvasInput} from "./canvas-format.ts";
 import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput} from "./canvas-document.ts";
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
@@ -647,7 +648,7 @@ export async function privateBoardRequest(
       return json(await describeCanvasBoard(db,boardIdSchema.parse(url.searchParams.get("board_id")),accountId));
     }
     if(pathname==="/patchboard-private/api/canvas/format"&&request.method==="POST"){
-      const {board_id,...input}=formatCanvasInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,32768));
+      const {board_id,...input}=formatCanvasInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,250000));
       return json(await formatCanvasEntity(db,board_id,accountId,input));
     }
     if (pathname === "/patchboard-private/api/canvas/arrange" && request.method === "POST") {
@@ -657,6 +658,10 @@ export async function privateBoardRequest(
     if (pathname === "/patchboard-private/api/canvas/group" && request.method === "POST") {
       const { board_id, ...input } = groupCanvasInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32768));
       return json(await groupCanvasEntities(db, board_id, accountId, input));
+    }
+    if(pathname==="/patchboard-private/api/canvas/create-artifact"&&request.method==="POST"){
+      const {board_id,...input}=writeArtifactInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,250000));
+      return json(await createCanvasArtifact(db,board_id,accountId,input),201);
     }
     if (pathname === "/patchboard-private/api/canvas/create-link" && request.method === "POST") {
       const { board_id, ...input } = createLinkInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 16384));
