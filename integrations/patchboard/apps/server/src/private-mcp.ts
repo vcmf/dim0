@@ -1,3 +1,4 @@
+import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -284,6 +285,17 @@ async function executePrivateMcp(
   // Values reached this handler as JSON over HTTP; Zod 3 lacks z.json().
   const canvasEntity = z.record(z.string(), z.unknown()).transform((value): CanvasPayload => value as CanvasPayload);
   const canvasId = z.string().regex(canvasEntityIdPattern);
+
+  if (canRead()) mcpServer.registerTool("search_notes", {
+    description: "Search note title, body or ID across folders. Continue with next_offset, even after an empty page, until null. Concurrent insertions/deletions can shift pages.",
+    annotations: { readOnlyHint: true },
+    inputSchema: searchInput,
+  }, async input => {
+    if (!admitted("board:read")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (input.board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await searchCanvasNotes(db, actorId, input)); }
+    catch (error) { return canvasFailure(error); }
+  });
 
   if (canRead()) mcpServer.registerTool("list_canvas_entities", {
     description: "List up to 500 Dim0 board nodes and links stored in Jazz.",

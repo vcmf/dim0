@@ -369,7 +369,7 @@ try {
     await connectReader();
     const available = (await reader.listTools()).tools.map(t => t.name).sort();
     assert.deepEqual(available, ["get_applet_state","get_canvas_entity","list_boards","list_canvas_entities","read_board",
-      ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[])], "read-only grant must hide write tools");
+      ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[]),"search_notes"], "read-only grant must hide write tools");
     const list = await reader.callTool({ name: "list_boards", arguments: {} });
     assert.equal(list.isError, undefined, JSON.stringify(list));
     const listed = JSON.parse(list.content[0].text);
@@ -405,7 +405,7 @@ try {
        "get_canvas_entity", "list_boards", "list_canvas_entities", "patch_canvas_entity",
        ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1" ? ["patch_typed_record"] : []),
        "read_board", ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[]),
-       "update_applet_state", "update_canvas_entity"]);
+       "search_notes", "update_applet_state", "update_canvas_entity"]);
     // New Dim0 entity API: an actual OAuth MCP client can mutate full
     // applet/note JSON through Jazz, with CAS and board scope enforced.
     const canvasId = randomUUID();

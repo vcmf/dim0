@@ -18,8 +18,9 @@ export async function nativeAssistantProof({ board, owner, origin, authorize, co
     ["edit_note", {entity_id:id,expected_version:1,request_id:request,title:"Renamed from chat"}],
     ["get_applet_state", {note_id:applet}],
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
+    ["search_notes",{query:"paired test"}],
   ]
-  const peers = {get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"create_canvas_entity",edit_note:"patch_canvas_entity"}
+  const peers = {search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"create_canvas_entity",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -28,6 +29,11 @@ export async function nativeAssistantProof({ board, owner, origin, authorize, co
     if (turn > 0) {
       const result = JSON.parse(body.messages.at(-1).content)
       assert.ok(!result.error, JSON.stringify(result))
+      if (turn === 7) {
+        const external = await call("search_notes",{query:"paired test"})
+        assert.deepEqual(result,external)
+        assert.deepEqual(result.matches.map(hit => hit.id),[id])
+      }
     }
     if (turn === 4) {
       const note = await call("get_canvas_entity",{entity_id:id})
@@ -47,7 +53,7 @@ export async function nativeAssistantProof({ board, owner, origin, authorize, co
   await page.getByLabel("Ask this board").fill("Create a note and rename it")
   await page.getByRole("button",{name:"Send",exact:true}).click()
   await expect(page.getByRole("log")).toContainText("Paired operation complete.",{timeout:30000})
-  assert.equal(turn,7)
+  assert.equal(turn,8)
   const state = await call("get_applet_state",{note_id:applet})
   assert.deepEqual(state.value,{count:7})
   assert.equal(state.version,1)
@@ -70,5 +76,32 @@ export async function nativeAssistantProof({ board, owner, origin, authorize, co
   assert.equal(read.status,200)
   assert.equal(read.body.version,3)
   assert.equal(read.body.payload.label.markdown,"Renamed from MCP")
+  // Use real nested nodes to cross the server scan boundary.
+  const folderId = randomUUID()
+  const makeNode = (nodeId, overrides) => call("create_canvas_entity", {kind:"node",payload:{
+    ...record.payload,id:nodeId,version:1,...overrides,
+  }})
+  await makeNode(folderId,{style:{...record.payload.style,type:"folder"}})
+  const children = Array.from({length:25}, () => randomUUID())
+  for (const child of children) {
+    await makeNode(child,{parentId:folderId,content:{markdown:"Nested поиск fixture"}})
+  }
+  let offset = 0
+  const hits = []
+  do {
+    const input = {query:"ПОИСК",offset}
+    const result = await call("search_notes",input)
+    const native = await api(page,"canvas/search",{board_id:board,...input})
+    assert.equal(native.status,200)
+    assert.deepEqual(native.body,result)
+    hits.push(...result.matches)
+    assert.ok(result.next_offset === null || result.next_offset > offset)
+    offset = result.next_offset
+  } while (offset !== null)
+  assert.deepEqual(hits.map(hit => hit.id).sort(),children.sort())
+  assert.ok(hits.every(hit => hit.parent_id === folderId && hit.version === 1))
+  const denied = await client.callTool({name:"search_notes",arguments:{board_id:randomUUID(),query:"fixture"}})
+  assert.equal(denied.isError,true)
+  assert.match(denied.content[0].text,/BOARD_ACCESS_DENIED/)
   console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:steps.map(s=>s[0]),version:3}))
 }

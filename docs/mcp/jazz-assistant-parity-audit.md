@@ -23,7 +23,7 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | arrange_notes | Pending | Individual raw updates | Share layout, preview bounds, handle concurrent moves and partial failure |
 | navigate | Current folder supplied by native UI | Caller can supply IDs | Resolve paths / deep links and maintain caller-specific scope |
 | create_folder | Pending | Raw folder payload | Typed create, ancestry validation and nested readback |
-| search_notes | Bounded listing only | list_canvas_entities, capped at 500 | Query across layers, snippets and stable pagination |
+| search_notes | Shared search in third PR | search_notes added in third PR; baseline had bounded list only | Verified cross-folder snippets, revisions and continuation; snapshot consistency during concurrent changes remains open |
 | save_memory | Pending | None | Decide personal vs explicitly shared board memory; authorize creation |
 | update_memory | Pending | None | Same boundary, expected revision |
 | delete_memory | Pending | None | Same boundary, explicit target and deletion confirmation |
@@ -75,3 +75,8 @@ Treat activity as observation. A connected client may be idle. Emit events aroun
 ## Preventing drift
 
 For each new board capability, update both inventories, declare scope and read/write/consent policy, and add an independent reverse-direction readback. CI must check actual discovered tools against an explicit mapping and run the paired browser journey. Expand fixtures to cover model schemas, read-only discovery, conflicts, revocation, retries and final stored state. Treat new unmatched operations as issue #57 gaps until a paired test passes or a scoped exception has an owner and rationale. Keep reports of unit success, real provider inference and real Jazz/MCP persistence separate.
+
+
+### Third increment: board note search
+
+Both clients now expose search_notes over one role-checked server operation. It walks 24 nodes per request in ID order, matches title, body or ID and returns snippets, parent IDs, revisions and a continuation. A client must continue through empty pages. The scan operates on live Jazz data; concurrent creation or deletion may shift offsets. Snapshot-consistent indexing and document attachment search are separate work. The paired fixture compares both clients' complete result for the same query.

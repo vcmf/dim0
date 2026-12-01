@@ -161,3 +161,8 @@ export function patchJazzCanvasLabel(boardId: string, id: string, version: numbe
     request_id: requestId, field_patch: { label_markdown: title },
   } })
 }
+
+
+export function searchJazzCanvasNotes(boardId: string, query: string, offset?: number) {
+  return jsonRequest("search", "/search", { method: "POST", data: { board_id: boardId, query, offset } })
+}
