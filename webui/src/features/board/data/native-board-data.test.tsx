@@ -343,3 +343,36 @@ test("unknown row-edit outcome survives remount and retries the exact frozen req
   expect(patch.mock.calls[1][0]).toEqual(patch.mock.calls[0][0])
   expect(readCatalogIntent(scope)).toBeNull()
 })
+
+test("an open row draft locks view switching across tables until save or cancel", async () => {
+  const otherView: OwnerView = { ...view, datasetId: "77777777-7777-4777-8777-777777777777",
+    viewId: "88888888-8888-4888-8888-888888888888", name: "Other rows", datasetName: "Other table" }
+  list.mockResolvedValue([view, otherView])
+  patch.mockResolvedValue({ boardId, datasetId, recordId, schemaVersion: 1, previousVersion: 1, version: 2,
+    updatedBy: actorId, cells: { [fieldId]: "Original table draft" }, receiptId: "receipt", eventId: "event", replayed: false })
+  render(<NativeBoardData boardId={boardId} editorOnly rowEditing />)
+  fireEvent.click(await screen.findByRole("button", { name: "Open board Data" }))
+  click("Open saved view All rows")
+  click("Edit row")
+  fill("Edit row Title", "Original table draft")
+  const other = screen.getByRole("button", { name: "Open saved view Other rows" }) as HTMLButtonElement
+  expect(other.disabled).toBe(true)
+  fireEvent.click(other)
+  expect(screen.getByRole("region", { name: "Grid All rows" })).toBeTruthy()
+  expect(screen.queryByRole("region", { name: "Grid Other rows" })).toBeNull()
+  expect((screen.getByRole("textbox", { name: "Edit row Title" }) as HTMLInputElement).value).toBe("Original table draft")
+  expect(patch).not.toHaveBeenCalled()
+  click("Save row")
+  await screen.findByText("Row updated.")
+  expect(patch.mock.calls[0][0]).toMatchObject({ dataset_id: datasetId, record_id: recordId, value: "Original table draft" })
+  expect(other.disabled).toBe(false)
+  click("Edit row")
+  fill("Edit row Title", "Discard this draft")
+  expect(other.disabled).toBe(true)
+  click("Cancel edit")
+  expect(other.disabled).toBe(false)
+  click("Open saved view Other rows")
+  expect(screen.getByRole("region", { name: "Grid Other rows" })).toBeTruthy()
+  expect(screen.queryByRole("form", { name: "Edit row" })).toBeNull()
+  expect(patch).toHaveBeenCalledTimes(1)
+})

@@ -109,6 +109,8 @@ function NativeBoardDataPanel({ boardId, readOnly = false, allowSaveView = true,
   const primary = view?.singleTextTable && view.fields.length === 1 ? view.fields[0] : undefined
   const locked = busy || pending !== null || storageBlocked
   const canEditRows = rowEditing && !readOnly
+  const draftMatchesView = !!editDraft && !!view && editDraft.viewId === view.viewId &&
+    editDraft.dataset_id === view.datasetId && editDraft.field_id === primary?.id
   const canManageCatalog = !readOnly && !editorOnly
   const reviewed = pending?.kind === "view-review" && reviewEpoch === epoch && loadedEpoch === epoch
 
@@ -258,7 +260,7 @@ function NativeBoardDataPanel({ boardId, readOnly = false, allowSaveView = true,
   /** Submit only the version that the user explicitly opened or reviewed. */
   function saveRow(event: FormEvent) {
     event.preventDefault()
-    if (!canEditRows || locked || !editDraft || editDraft.needsReview || editDraft.value === editDraft.baseValue) return
+    if (!canEditRows || locked || !editDraft || !draftMatchesView || editDraft.needsReview || editDraft.value === editDraft.baseValue) return
     const { viewId, dataset_id, field_id, record_id, schema_version, expected_version, value } = editDraft
     void submit({ kind: "row-edit", viewId, input: { board_id: boardId, dataset_id, field_id,
       record_id, schema_version, expected_version, value, request_id: crypto.randomUUID() } })
@@ -320,7 +322,7 @@ function NativeBoardDataPanel({ boardId, readOnly = false, allowSaveView = true,
               <h3 className="text-sm font-semibold">{group[0].datasetName}</h3>
               <div className="flex flex-wrap gap-2">{group.map(v => <Button key={v.viewId} size="sm" variant="outline"
                 aria-label={t("Open saved view {{name}}", { name: v.name })} aria-pressed={selected === v.viewId}
-                disabled={locked} onClick={() => setSelected(v.viewId)}>{v.name}</Button>)}</div>
+                disabled={locked || !!editDraft} onClick={() => { if (!locked && !editDraft) setSelected(v.viewId) }}>{v.name}</Button>)}</div>
             </section>
           })}
           {open && view && <SavedViewGrid key={view.viewId + ":" + epoch} view={view} editorOnly={editorOnly}
@@ -335,7 +337,7 @@ function NativeBoardDataPanel({ boardId, readOnly = false, allowSaveView = true,
                 onChange={e => setEditDraft(draft => draft ? { ...draft, value: e.target.value } : null)} />
             </label>
             <div className="flex flex-wrap gap-2">
-              <Button type="submit" size="sm" disabled={locked || editDraft.needsReview || editDraft.value === editDraft.baseValue}>{t("Save row")}</Button>
+              <Button type="submit" size="sm" disabled={locked || !draftMatchesView || editDraft.needsReview || editDraft.value === editDraft.baseValue}>{t("Save row")}</Button>
               <Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => { setEditDraft(null); setProblem("") }}>{t("Cancel edit")}</Button>
             </div>
           </form>}

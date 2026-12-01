@@ -45,6 +45,8 @@ jobs:
         working-directory: webui
       - name: Verify passive note clients never write
         run: pnpm test:native:passive-note
+      - name: Verify native row editing, restart and conflict recovery
+        run: pnpm test:native:row-editing
 
   private-oauth:
     name: Private OAuth and MCP (QA typed slice = ${{ matrix.qa }})

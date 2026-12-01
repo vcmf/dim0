@@ -96,8 +96,9 @@ revision and stable request ID to the existing serializable patch authority.
 A stale revision receives HTTP 409, preserves the other session's committed
 value and retains the draft in the mounted Data panel. Save stays disabled
 until the user explicitly selects the refreshed row to review its current
-revision, then chooses to save again. A conflict draft is not guaranteed to
-survive navigation or reload. An unknown commit outcome instead preserves
+revision, then chooses to save again. Saved-view switching is disabled while
+the draft is open; saving or cancelling unlocks it. A conflict draft is not
+guaranteed to survive navigation or reload. An unknown commit outcome instead preserves
 the exact request in the existing account/board-scoped same-tab retry journal.
 
 Reproduce against a separate, isolated HTTPS fixture:
@@ -107,8 +108,14 @@ pnpm test:native:row-editing
 pnpm test:native:row-editing --helium
 ```
 The three-session rehearsal exercises native Owner setup, Editor mutation,
-concurrent stale save and retained draft, explicit review without a write,
-Viewer denial, and denial after an Editor is downgraded. The old QA patch
+a graceful same-store authority restart before the competing write, Owner
+native Data readback of the same record ID, value and revision 2, and
+independent persisted-store verification of Editor attribution and receipt/event
+IDs (writer metadata is not exposed by the saved-view projection).
+It then exercises concurrent stale save and retained draft, explicit review
+without a write, Viewer denial, and denial after an Editor is downgraded.
+CI runs this rehearsal on headless Chromium; installed Helium is a separate
+operator acceptance run. The old QA patch
 route stays disabled. No public endpoint or production store is used.
 
 ## Optional persistent MCP table creation (#33)

@@ -104,7 +104,7 @@ function rawBackend(path,requestHost){
 async function startBackend(enabled=backendMode,sharing=sharingMode,mcp=mcpMode){
   backendMode=enabled;sharingMode=sharing;mcpMode=mcp;
   const profile={PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PERSISTENT_TEXT_CATALOG:enabled,PATCHBOARD_PERSISTENT_FILTERED_SHARING:sharing,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:mcp,PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:rowEditing&&enabled==="1"?"1":"0"};
-  backend=restoreRehearsal
+  backend=restoreRehearsal||rowEditing
     ?launch(process.execPath,["--import","tsx","src/private-demo.ts"],join(patchboard,"apps/server"),profile)
     :launch("pnpm",["--filter","@patchboard/server","exec","tsx","src/private-demo.ts"],patchboard,profile);
   for(let i=0;i<160;i++){
@@ -160,7 +160,7 @@ async function stopClosedStore(){
   assert.equal(result,0,"Backend did not close cleanly; do not copy");
 }
 async function offline(action){
-  if(restoreRehearsal)await stopClosedStore();else await stop(backend);
+  if(restoreRehearsal||rowEditing)await stopClosedStore();else await stop(backend);
   process.env.JAZZ_APP_DIR=join(patchboard,"packages/jazz-schema");
   const jazz=await createJazz({app,permissions,store:sqlite({path:join(storeRoot,"jazz")}),authenticate:()=>null}).ready();
   try{await action(jazz.db);}finally{await jazz.close();}
@@ -664,6 +664,46 @@ async function runNativeRowEditing(board,owner,editor,viewer){
   await ep.screenshot({path:join(evidence,"native-row-editor-saved.png")});
   console.log("NATIVE_ROW_EDITOR_SAVE_PASS");
 
+  // Check durability while the Editor is still the latest writer, before
+  // any Owner patch can conceal an attribution or persistence regression.
+  stage="Editor revision 2 survives same-store authority restart";
+  const beforeRestart=await canonical();
+  assert.equal(beforeRestart.id,row.recordId);assert.equal(beforeRestart.version,2);
+  assert.equal(beforeRestart.cells[created.fieldId],"Editor saved text");
+  const originalRoot=storeRoot,originalPid=backend.child.pid;
+  await ep.goto("about:blank");await vp.goto("about:blank");
+  // snapshot gracefully closes the old authority, opens the same durable
+  // Jazz store independently for read-only inspection, then starts a new
+  // authority. The ordinary Owner view deliberately omits writer metadata.
+  const persisted=await snapshot(board,op);
+  assert.equal(storeRoot,originalRoot);assert.notEqual(backend.child.pid,originalPid);
+  assert.equal(persisted.typedRecords.length,1);
+  const stored=persisted.typedRecords[0];
+  assert.equal(stored.id,row.recordId);assert.equal(stored.datasetId,created.datasetId);
+  assert.equal(stored.version,2);assert.equal(stored.updatedBy,editor.identity.accountId);
+  assert.equal(stored.cells[created.fieldId],"Editor saved text");
+  assert.ok(persisted.typedPatchReceipts.some(x=>x.id===committed.receiptId));
+  assert.ok(persisted.typedPatchEvents.some(x=>x.id===committed.eventId));
+  await opened(op);await allRows(op).click();
+  await expect(grid(op)).toHaveAttribute("data-dataset-id",created.datasetId,options);
+  await expect(grid(op).locator("[data-record-id]")).toHaveAttribute("data-record-id",row.recordId,options);
+  await expect(grid(op).getByRole("cell",{name:"Editor saved text",exact:true})).toBeVisible(options);
+  assert.deepEqual(await canonical(),beforeRestart);
+  await edit(op).click();
+  await expect(op.getByText("Saved value at revision 2",{exact:true})).toBeVisible(options);
+  await op.screenshot({path:join(evidence,"native-row-owner-after-restart.png")});
+  await op.getByRole("button",{name:"Cancel edit",exact:true}).click();
+  assert.deepEqual(await canonical(),beforeRestart,"Owner inspection must not mutate the row");
+  const restart={sameStore:true,oldAuthorityExited:true,newAuthority:true,
+    recordId:stored.id,datasetId:stored.datasetId,version:stored.version,
+    value:stored.cells[created.fieldId],writer:stored.updatedBy,editorAttributionPreserved:true,
+    receiptPreserved:true,eventPreserved:true,ownerNativeDataConfirmed:true};
+  await save("native-row-editor-restart-trace",restart);
+  console.log("NATIVE_ROW_EDITOR_RESTART_PASS");
+  await vp.goto(url);
+  await opened(ep);await allRows(ep).click();
+  await expect(grid(ep).getByRole("cell",{name:"Editor saved text",exact:true})).toBeVisible(options);
+
   stage="two authenticated sessions conflict on the same row";
   await edit(ep).click();await draft(ep).fill("Unsaved Editor draft");
   await opened(op);await allRows(op).click();await edit(op).click();
@@ -703,7 +743,7 @@ async function runNativeRowEditing(board,owner,editor,viewer){
   assert.equal((await api(ep,"records/rows/patch",{...payload,expected_version:3,request_id:randomUUID()})).status,403);
   assert.deepEqual(await canonical(),after);
   await save("native-row-edit-trace",{recordId:row.recordId,firstVersion:1,editorVersion:2,winnerVersion:3,
-    editorSaved:true,editorWriterConfirmed:true,otherWriterConfirmed:true,conflictStatus:409,
+    editorSaved:true,editorWriterConfirmed:true,restart,otherWriterConfirmed:true,conflictStatus:409,
     otherValuePreserved:true,draftRetained:true,explicitReviewRequired:true,viewerDenied:403,downgradedDenied:403,
     oldQaPatchDisabled:true,editorOwnerRoutesDenied:true,engine:browser.version()});
   console.log("NATIVE_ROW_EDITING_PASS");
