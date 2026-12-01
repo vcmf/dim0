@@ -176,3 +176,17 @@ export function writeJazzNote(boardId: string, input: {
 }): Promise<JazzCanvasRecord> {
   return jsonRequest("write note", "/write-note", { method: "POST", data: { board_id: boardId, ...input } })
 }
+
+
+/** Resolve one authorized folder, with explicit caller-local context. */
+export function navigateJazzFolder(boardId: string, target: string, currentFolder: string | null) {
+  return jsonRequest<{ folder_id: string | null; parent_id: string | null; breadcrumb: unknown[]; children: unknown[] }>(
+    "navigate", "/navigate", { method: "POST", data: { board_id: boardId, target, current_folder: currentFolder } })
+}
+
+/** Create a folder using the same semantic operation as OAuth MCP. */
+export function createJazzFolder(boardId: string, input: {
+  id: string; title: string; x: number; y: number; parent_id?: string | null;
+}): Promise<JazzCanvasRecord> {
+  return jsonRequest("create folder", "/create-folder", { method: "POST", data: { board_id: boardId, ...input } })
+}

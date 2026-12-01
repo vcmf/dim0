@@ -1,5 +1,6 @@
 import type { Db, JsonValue } from "jazz-tools";
 import { app } from "@patchboard/jazz-schema";
+import folderLimits from "@patchboard/jazz-schema/canvas-folder-limits.json" with { type: "json" };
 
 /** Transport-safe, unmodified Dim0 canvas records (notes, documents and links). */
 export type CanvasEntityKind = "node" | "link";
@@ -121,29 +122,70 @@ export async function getCanvasEntity(
   return row?.boardId === boardId ? projectCanvasEntity(row) : null;
 }
 
+/** Folder type and ancestry use the canonical canvas payload, not a second tree. */
+export function isCanvasFolder(kind: CanvasEntityKind, payload: CanvasPayload): boolean {
+  const style = payload.style;
+  return kind === "node" && payload.type === "note" && !!style &&
+    typeof style === "object" && !Array.isArray(style) && style.type === "folder";
+}
+
+/** Resolve a root-to-folder path under a caller's already-checked board access. */
+export async function resolveCanvasFolderPath(reader: Pick<Db, "one">, boardId: string, target: string | null) {
+  const path: CanvasEntity[] = [];
+  const seen = new Set<string>();
+  let id = target;
+  while (id !== null) {
+    const key = jazzCanvasStorageId(id);
+    if (seen.has(key) || path.length >= folderLimits.maxDepth)
+      throw new CanvasInvalid("Invalid folder depth or cycle");
+    seen.add(key);
+    const row = await reader.one(app.canvasEntities.where({ id: key }));
+    if (!row || row.boardId !== boardId) throw new CanvasPermissionDenied();
+    const folder = projectCanvasEntity(row);
+    if (!isCanvasFolder(folder.kind, folder.payload)) throw new CanvasInvalid("Parent must be a folder");
+    path.unshift(folder);
+    const parent = folder.payload.parentId;
+    if (parent != null && typeof parent !== "string") throw new CanvasInvalid("Invalid folder parent");
+    id = parent ?? null;
+  }
+  return path;
+}
+
+/** Validate new parent and folder count inside the same insert transaction. */
+async function validateCanvasCreatePlacement(reader: Pick<Db, "one" | "all">, boardId: string,
+  kind: CanvasEntityKind, payload: CanvasPayload) {
+  const parent = payload.parentId;
+  if (parent != null && typeof parent !== "string") throw new CanvasInvalid("Invalid folder parent");
+  const path = await resolveCanvasFolderPath(reader, boardId, parent ?? null);
+  const parentId = path.at(-1)?.id ?? null;
+  if (parentId) payload.parentId = parentId;
+  if (!isCanvasFolder(kind, payload)) return;
+  if (path.length >= folderLimits.maxDepth) throw new CanvasInvalid("Maximum folder depth reached");
+  const rows = await reader.all(app.canvasEntities.where({ boardId, kind: "node" }).limit(501));
+  if (rows.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+  const count = rows.filter(row => {
+    const entity = projectCanvasEntity(row);
+    const parent = entity.payload.parentId;
+    return isCanvasFolder(entity.kind, entity.payload) &&
+      (parentId === null ? parent == null : typeof parent === "string" &&
+        canvasEntityIdPattern.test(parent) && jazzCanvasStorageId(parent) === jazzCanvasStorageId(parentId));
+  }).length;
+  if (count >= folderLimits.maxFoldersPerLayer) throw new CanvasInvalid("Maximum folders per layer reached");
+}
+
 /** Atomically create a complete node/link with its original Dim0 ID. */
 export async function createCanvasEntity(
   db: Db,
-  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload; requireFolderParent?: boolean },
+  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload },
 ): Promise<CanvasEntity> {
   validateCanvasPayload(input.boardId, input.kind, input.payload);
-  const payload = input.payload;
+  const payload = { ...input.payload };
   const storageId = jazzCanvasStorageId(payload.id as string);
   const result = await db.serializableTransaction(async (tx) => {
     await checkAccess(tx, input.boardId, input.actorId, true);
     if (await tx.one(app.canvasEntities.where({ id: storageId }))) throw new CanvasConflict();
-    if (input.requireFolderParent && payload.parentId !== undefined) {
-      if (typeof payload.parentId !== "string") throw new CanvasInvalid("Invalid folder parent");
-      const parent = await tx.one(app.canvasEntities.where({ id: jazzCanvasStorageId(payload.parentId) }));
-      if (!parent || parent.boardId !== input.boardId) throw new CanvasPermissionDenied();
-      const p = projectCanvasEntity(parent);
-      const style = p.payload.style;
-      if (p.kind !== "node" || p.payload.type !== "note" || !style ||
-          typeof style !== "object" || Array.isArray(style) || style.type !== "folder")
-        throw new CanvasInvalid("Parent must be a folder");
-      // Persist the original parent ID used by the canvas, not the storage key.
-      payload.parentId = p.id;
-    }
+    if (payload.parentId != null || isCanvasFolder(input.kind, payload))
+      await validateCanvasCreatePlacement(tx, input.boardId, input.kind, payload);
     tx.insert(app.canvasEntities, {
       boardId: input.boardId, kind: input.kind, payload,
       version: 1, updatedBy: input.actorId,

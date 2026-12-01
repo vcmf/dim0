@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
 import { createDefaultNote } from "./note"
+import { MAX_BOARD_DEPTH, NODE_LIMITS } from "../lib/board-limit"
 import { markdownNoteTypes } from "@/features/agent/jazz/board-tools"
 
 // The deployable server package carries factory-generated defaults, not a second hand-written model.
@@ -10,7 +11,7 @@ const target = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-
 
 describe("Jazz typed note creation defaults", () => {
   it("keeps the server templates identical to the canonical native note factory", () => {
-    const templates = Object.fromEntries(markdownNoteTypes.map(nodeType => {
+    const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const].map(nodeType => {
       const note = createDefaultNote({ boardId: "fixture", nodeType })
       const template = Object.fromEntries(Object.entries(note).filter(([key]) =>
         !["id", "graphUid", "createdAt", "roughSeed"].includes(key)))
@@ -19,5 +20,9 @@ describe("Jazz typed note creation defaults", () => {
     const serialized = JSON.stringify(templates, null, 2) + "\n"
     if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(target, serialized)
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(JSON.parse(serialized))
+    const limits = JSON.stringify({ maxDepth: MAX_BOARD_DEPTH, maxFoldersPerLayer: NODE_LIMITS.folder }, null, 2) + "\n"
+    const policy = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-schema/canvas-folder-limits.json")
+    if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(policy, limits)
+    expect(JSON.parse(readFileSync(policy, "utf8"))).toEqual(JSON.parse(limits))
   })
 })

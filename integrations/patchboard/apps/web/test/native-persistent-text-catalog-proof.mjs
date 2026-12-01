@@ -146,8 +146,23 @@ async function account(role){
   const signup=page.getByRole("button",{name:"Create account with passkey",exact:true});
   await diagnostics.step(page,role+" signup: navigate to signup",null,()=>page.goto(origin+"/signup",{waitUntil:"load"}));
   // An unstyled page is not valid native UI evidence.
-  await diagnostics.step(page,role+" signup: stylesheets ready",signup,()=>
-    expect.poll(()=>page.evaluate(()=>Array.from(document.querySelectorAll('link[rel="stylesheet"]')).every(link=>!!link.sheet)),{timeout:30000}).toBe(true));
+  await diagnostics.step(page,role+" signup: stylesheets ready",signup,async()=>{
+    // A failed stylesheet can still have an empty CSSStyleSheet object.
+    // Retry only pre-signup navigation, never an account creation or board write.
+    const styled=()=>page.evaluate(()=>{
+      const links=Array.from(document.querySelectorAll('link[rel="stylesheet"]'));
+      return links.some(link=>new URL(link.href).pathname.includes("/assets/index-")) &&
+        links.every(link=>{try{return !!link.sheet && link.sheet.cssRules.length>0;}catch{return false;}});
+    });
+    for(let attempt=0;attempt<2;attempt++){
+      try{await expect.poll(styled,{timeout:5000}).toBe(true);return;}
+      catch(error){
+        if(attempt===1)throw error;
+        console.log("BROWSER_SIGNUP_STYLESHEET_RETRY",role);
+        await page.reload({waitUntil:"load"});
+      }
+    }
+  });
   await diagnostics.step(page,role+" signup: click Create account with passkey",signup,()=>signup.click({timeout:30000}));
   await diagnostics.step(page,role+" signup: wait for boards",signup,()=>expect(page).toHaveURL(origin+"/boards",options));
   const identity=await diagnostics.step(page,role+" signup: verify signed-in identity",null,async()=>{

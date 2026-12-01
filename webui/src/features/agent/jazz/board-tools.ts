@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzNote, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, navigateJazzFolder, createJazzFolder, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -13,7 +13,20 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 
 /** Bind the turn to one verified board/layer. Every write awaits a server commit. */
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
+  let workingFolder = rootId
   const reads = [
+    defineTool({
+      name: "navigate",
+      description: "Inspect root, a folder UUID, or up. Sets your working folder for subsequent writes during this turn without moving the user's view.",
+      parameters: z.object({ target: z.union([z.literal("root"), z.literal("up"), entityId]) }).strict(),
+      run: async ({ target }) => {
+        checkScope()
+        const result = await navigateJazzFolder(boardId, target, workingFolder)
+        checkScope()
+        workingFolder = result.folder_id
+        return result
+      },
+    }),
     defineTool({
       name: "search_notes",
       description: "Search note title, body or ID across folders. Continue with next_offset, even after an empty page, until null. Concurrent insertions/deletions can shift pages.",
@@ -57,6 +70,16 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   if (!writable) return reads
   return [...reads,
     defineTool({
+      name: "create_folder",
+      description: "Create a navigable folder with a fresh UUID, title and coordinates. Omit parent_id for the working folder, or set null for root.",
+      parameters: z.object({ id: entityId, title: z.string().max(2000), x: z.number().finite(),
+        y: z.number().finite(), parent_id: entityId.nullable().optional() }).strict(),
+      run: async ({ parent_id, ...input }) => {
+        checkScope()
+        return createJazzFolder(boardId, { ...input, parent_id: parent_id === undefined ? workingFolder : parent_id })
+      },
+    }),
+    defineTool({
       name: "update_applet_state",
       description: "Replace shared applet runtime state (16 KiB maximum). Read current state, preserve unrelated keys and supply its state version. On conflict read again.",
       parameters: z.object({
@@ -70,13 +93,13 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "write_note",
-      description: "Create an ordinary Markdown note with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the current folder; use null for root. After an uncertain result read that ID before retrying.",
+      description: "Create an ordinary Markdown note with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the working folder; use null for root. After an uncertain result read that ID before retrying.",
       parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000),
         x: z.number().finite(), y: z.number().finite(), note_type: z.enum(markdownNoteTypes).optional(),
         parent_id: entityId.nullable().optional() }).strict(),
       run: async ({ parent_id, ...input }) => {
         checkScope()
-        return writeJazzNote(boardId, { ...input, parent_id: parent_id === undefined ? rootId : parent_id })
+        return writeJazzNote(boardId, { ...input, parent_id: parent_id === undefined ? workingFolder : parent_id })
       },
     }),
     defineTool({

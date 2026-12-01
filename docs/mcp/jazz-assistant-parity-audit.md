@@ -21,8 +21,8 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Pending | create_canvas_entity (raw link) | Validate both endpoints, board and layer; return connector ID |
 | arrange_notes | Pending | Individual raw updates | Share layout, preview bounds, handle concurrent moves and partial failure |
-| navigate | Current folder supplied by native UI | Caller can supply IDs | Resolve paths / deep links and maintain caller-specific scope |
-| create_folder | Pending | Raw folder payload | Typed create, ancestry validation and nested readback |
+| navigate | Shared root/folder/up inspection and per-turn working folder | Same committed child/breadcrumb result, explicit current_folder for up | Cross-turn history/context restoration remains |
+| create_folder | Typed folder creation with native defaults and existing limits | Same create_folder command; raw creation also validates parent/depth/cap | Reparent, subtree lifecycle and generic update/delete integrity remain |
 | search_notes | Shared search in third PR | search_notes added in third PR; baseline had bounded list only | Verified cross-folder snippets, revisions and continuation; snapshot consistency during concurrent changes remains open |
 | save_memory | Pending | None | Decide personal vs explicitly shared board memory; authorize creation |
 | update_memory | Pending | None | Same boundary, expected revision |
@@ -47,6 +47,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list projects metadata |
 | create_canvas_entity | Typed ordinary note subset via write_note | Raw payload remains external-only; links and artifact types need semantic authoring |
 | write_note | Shared ordinary Markdown creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
+| create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
 | update_canvas_entity | Pending | Full replacement with expected version |
 | patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
@@ -94,3 +95,8 @@ This is ordinary Markdown body editing only: typed creation beyond rectangles, a
 ### Fifth increment: typed ordinary note creation (#57)
 
 Native and MCP expose `write_note`, backed by the same `createTypedCanvasNote` service and existing transactional canvas insert. All 12 ordinary Markdown node types (rectangle, text, sheet, ellipse, diamond, soft-diamond, tag, layered-circle, layered-rectangle, thought-cloud, capsule and layered-diamond) use defaults generated from the existing native factory and checked for drift by the frontend test. Current board permission and UUID uniqueness are enforced in the existing insert; an explicit parent must resolve to an existing folder on the board inside the transaction. Raw create remains available to existing MCP clients; read-only grants do not discover the new write. The typed tool does not accept applet/code/widget source, media, slides or folder creation; their specialized contracts remain separate. Use the existing caller UUID to read back after an uncertain result, not a second ID. The paired browser fixture creates an ellipse via chat and a sheet via MCP and compares the committed records in the opposite interface.
+
+
+### Sixth increment: folder creation and navigation (#50/#57)
+
+Typed `create_folder` uses the native folder defaults and the same Jazz transaction as ordinary notes. Parent resolution, cycle/depth checks, and the ten-folders-per-layer limit are applied to typed and generic creation, including concurrent creates within the transaction. Existing native limits (root + two nested levels) are generated from the UI policy and drift-checked. `navigate` reads committed children and breadcrumbs for root, a folder UUID, or up; MCP passes current_folder explicitly, and native chat retains the working folder for subsequent writes during the turn without changing the user's visible scene. The paired fixture creates a folder in chat, writes a child inside it, creates a nested folder through MCP, compares readback and navigation, rejects a third nesting level, and checks an independently authenticated Viewer after reload. Remaining #50: batch reparent and incident links, generic update/delete hierarchy enforcement, subtree lifecycle, and large-board pagination beyond the existing 500-entity limit.
