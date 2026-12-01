@@ -20,12 +20,19 @@ before editing. Concurrent insertions or deletions can shift search pages.
 
 ## Create a canvas card
 
-Use `create_canvas_entity` for a visible canvas node; **not** `create_note`,
-which stores a different legacy note. Supply an actual new UUID as the
-entity ID, the approved board UUID as `graphUid`, `kind: "node"`, and a
-complete valid Dim0 payload (label, content, style and position/size
-properties consistent with existing nodes). Inspect an existing node first
-if you need a template. Preserve unique ID and board boundaries.
+Prefer `write_note` for ordinary Markdown cards. Provide the authorized
+`board_id`, a fresh UUID `id`, `title`, `markdown`, `x`, `y`, and an optional
+`note_type` (defaults to rectangle). Choose rectangle, text, sheet, ellipse,
+diamond, soft-diamond, tag, layered-circle, layered-rectangle, thought-cloud,
+capsule, or layered-diamond. An optional `parent_id` must be an existing
+folder on the board; null or omission means root. The server supplies the
+canonical native defaults. If a response is lost, read the supplied ID
+before attempting another creation.
+
+For artifact types not covered by this typed contract, the existing
+`create_canvas_entity` accepts a complete canvas payload. Do not use
+`create_note`: it stores a different legacy note. Preserve the board scope,
+unique ID, and existing payload format.
 
 ## Rename or edit a card without losing fields
 

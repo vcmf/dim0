@@ -13,14 +13,14 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   const request = randomUUID()
   const applet = randomUUID()
   const steps = [
-    ["list_canvas_entities", {}], ["write_note", {id,title:"Sprint proof",markdown:"Paired test",x:20,y:90}],
+    ["list_canvas_entities", {}], ["write_note", {id,title:"Sprint proof",markdown:"Paired test",note_type:"ellipse",x:20,y:90}],
     ["get_canvas_entity", {entity_id:id}],
     ["edit_note", {entity_id:id,expected_version:1,request_id:request,title:"Renamed from chat"}],
     ["get_applet_state", {note_id:applet}],
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"create_canvas_entity",edit_note:"patch_canvas_entity"}
+  const peers = {search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -29,6 +29,11 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     if (turn > 0) {
       const result = JSON.parse(body.messages.at(-1).content)
       assert.ok(!result.error, JSON.stringify(result))
+      if (turn === 2) {
+        assert.equal(result.payload.style.type, "ellipse")
+        assert.equal(result.version, 1)
+        assert.deepEqual(result, await call("get_canvas_entity",{entity_id:id}))
+      }
       if (turn === 7) {
         const external = await call("search_notes",{query:"paired test"})
         assert.deepEqual(result,external)
@@ -72,12 +77,16 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(record.payload.content.markdown,"Paired test")
   // A separate real collaborator observes the body on a sheet before and after each adapter writes.
   const sheet = randomUUID()
-  const sheetRecord = await call("create_canvas_entity",{kind:"node",payload:{
-    ...record.payload,id:sheet,version:1,style:{...record.payload.style,type:"sheet"},
-    minWidth:440,minHeight:440,label:{markdown:"Body parity note"},content:{markdown:"Original body"},
-    properties:{...record.payload.properties,nodePosition:{...record.payload.properties.nodePosition,position:{x:420,y:90}}},
-  }})
+  const sheetRecord = await call("write_note",{id:sheet,note_type:"sheet",
+    title:"Body parity note",markdown:"Original body",x:420,y:90})
   assert.equal(sheetRecord.version,1)
+  assert.equal(sheetRecord.payload.style.type,"sheet")
+  assert.equal(sheetRecord.payload.minWidth,440)
+  const duplicate = await client.callTool({name:"write_note",arguments:{
+    board_id:board,id:sheet,note_type:"sheet",title:"Duplicate",markdown:"Conflict",x:420,y:90,
+  }})
+  assert.equal(duplicate.isError,true)
+  assert.match(duplicate.content[0].text,/VERSION_CONFLICT/)
   const before = await call("get_canvas_entity",{entity_id:sheet})
   const invite = await api(page,"invite",{board_id:board,role:"viewer"})
   assert.equal(invite.status,201)
@@ -99,6 +108,9 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
     let delta
     if(bodyTurn++===0){
+      delta={tool_calls:[{index:0,id:"read-sheet",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:sheet})}}]}
+    }else if(bodyTurn===2){
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),sheetRecord)
       delta={tool_calls:[{index:0,id:"body-1",type:"function",function:{name:"edit_note",arguments:JSON.stringify({
         entity_id:sheet,expected_version:1,request_id:bodyRequest,markdown:fromChat,
       })}}]}
@@ -113,7 +125,8 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   await page.getByLabel("Ask this board").fill("Update the body of Body parity note")
   await page.getByRole("button",{name:"Send",exact:true}).click()
   await expect(page.getByRole("log")).toContainText("Note body changed.",{timeout:30000})
-  assert.equal(bodyTurn,2)
+  assert.equal(bodyTurn,3)
+  console.log("NATIVE_TYPED_NOTE_CREATE_PARITY_PASS",JSON.stringify({native:"ellipse",mcp:"sheet",sameCommittedRecords:true,duplicateDenied:true}))
   const chatState = await call("get_canvas_entity",{entity_id:sheet})
   assert.deepEqual(chatState.payload,{...before.payload,version:2,content:{markdown:fromChat}})
   assert.equal(chatState.updatedBy,owner.identity.accountId)

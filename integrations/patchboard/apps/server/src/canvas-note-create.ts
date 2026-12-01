@@ -1,0 +1,35 @@
+import { z } from "zod";
+import type { Db } from "jazz-tools";
+import templates from "@patchboard/jazz-schema/canvas-note-templates.json" with { type: "json" };
+import { canvasEntityIdPattern, createCanvasEntity, CanvasInvalid, type CanvasPayload } from "./canvas-entity-service.ts";
+
+type NoteType = keyof typeof templates;
+export const markdownNoteTypes = Object.keys(templates) as [NoteType, ...NoteType[]];
+const entityId = z.string().regex(canvasEntityIdPattern);
+
+/** Semantic creation of ordinary Markdown notes. Artifact-specific formats use separate contracts. */
+export const writeNoteInput = z.object({
+  id: entityId,
+  title: z.string().max(2000),
+  markdown: z.string().max(16000),
+  note_type: z.enum(markdownNoteTypes).default("rectangle"),
+  x: z.number().finite(),
+  y: z.number().finite(),
+  parent_id: entityId.nullable().optional(),
+}).strict();
+
+/** Use canonical native defaults and the existing transactional canvas insert. */
+export async function createTypedCanvasNote(db: Db, boardId: string, actorId: string, input: unknown) {
+  const parsed = writeNoteInput.safeParse(input);
+  if (!parsed.success) throw new CanvasInvalid("Invalid typed note");
+  const { id, title, markdown, note_type, x, y, parent_id } = parsed.data;
+  const template = structuredClone(templates[note_type]);
+  const payload = {
+    ...template, id, graphUid: boardId, createdAt: new Date().toISOString(),
+    roughSeed: Array.from(id).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0),
+    label: { markdown: title }, content: { markdown },
+    properties: { ...template.properties, nodePosition: { type: "position", position: { x, y } } },
+    ...(parent_id ? { parentId: parent_id } : {}),
+  } satisfies CanvasPayload;
+  return createCanvasEntity(db, { boardId, actorId, kind: "node", payload, requireFolderParent: true });
+}

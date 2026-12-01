@@ -124,7 +124,7 @@ export async function getCanvasEntity(
 /** Atomically create a complete node/link with its original Dim0 ID. */
 export async function createCanvasEntity(
   db: Db,
-  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload },
+  input: { boardId: string; actorId: string; kind: CanvasEntityKind; payload: CanvasPayload; requireFolderParent?: boolean },
 ): Promise<CanvasEntity> {
   validateCanvasPayload(input.boardId, input.kind, input.payload);
   const payload = input.payload;
@@ -132,6 +132,18 @@ export async function createCanvasEntity(
   const result = await db.serializableTransaction(async (tx) => {
     await checkAccess(tx, input.boardId, input.actorId, true);
     if (await tx.one(app.canvasEntities.where({ id: storageId }))) throw new CanvasConflict();
+    if (input.requireFolderParent && payload.parentId !== undefined) {
+      if (typeof payload.parentId !== "string") throw new CanvasInvalid("Invalid folder parent");
+      const parent = await tx.one(app.canvasEntities.where({ id: jazzCanvasStorageId(payload.parentId) }));
+      if (!parent || parent.boardId !== input.boardId) throw new CanvasPermissionDenied();
+      const p = projectCanvasEntity(parent);
+      const style = p.payload.style;
+      if (p.kind !== "node" || p.payload.type !== "note" || !style ||
+          typeof style !== "object" || Array.isArray(style) || style.type !== "folder")
+        throw new CanvasInvalid("Parent must be a folder");
+      // Persist the original parent ID used by the canvas, not the storage key.
+      payload.parentId = p.id;
+    }
     tx.insert(app.canvasEntities, {
       boardId: input.boardId, kind: input.kind, payload,
       version: 1, updatedBy: input.actorId,

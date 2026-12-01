@@ -1,4 +1,5 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
+import { createTypedCanvasNote, writeNoteInput } from "./canvas-note-create.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -594,6 +595,10 @@ export async function privateBoardRequest(
         expectedVersion:parsed.expected_version,
         requestId:parsed.request_id,set:parsed.set
       }));
+    }
+    if (pathname === "/patchboard-private/api/canvas/write-note" && request.method === "POST") {
+      const { board_id, ...input } = writeNoteInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 128_000));
+      return json(await createTypedCanvasNote(db, board_id, accountId, input), 201);
     }
     if (pathname === "/patchboard-private/api/canvas/create" && request.method === "POST") {
       const parsed = z.object({

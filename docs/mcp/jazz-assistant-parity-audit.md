@@ -16,7 +16,7 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 
 | Local tool | Native Jazz chat (current increment) | External MCP (current increment) | Remaining paired outcome |
 |---|---|---|---|
-| write_note | Rectangle title, markdown and position | create_canvas_entity (raw) | Supported type/source authoring, deterministic placement, validated payloads |
+| write_note | Typed ordinary Markdown note creation with title, body, position and existing folder target | write_note (shared semantic operation); create_canvas_entity (raw) remains | Executable/media/slide authoring and layout remain; typed ordinary note creation implemented |
 | edit_note | Versioned title or ordinary Markdown body patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Body/title parity proven; typed source and style editing remain |
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Pending | create_canvas_entity (raw link) | Validate both endpoints, board and layer; return connector ID |
@@ -45,7 +45,8 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | list_boards, read_board | Board fixed by route; no matching board discovery/info tools | OAuth discovery is limited to the grant |
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list projects metadata |
-| create_canvas_entity | Rectangle subset | Other node and link types require typed authoring |
+| create_canvas_entity | Typed ordinary note subset via write_note | Raw payload remains external-only; links and artifact types need semantic authoring |
+| write_note | Shared ordinary Markdown creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
 | update_canvas_entity | Pending | Full replacement with expected version |
 | patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
@@ -88,3 +89,8 @@ Native `edit_note` accepts exactly one of `title` or `markdown`. MCP `patch_canv
 The installed Helium rehearsal, using the scripted provider and real OAuth MCP, verifies native body commit at v2, identical MCP replay, rejection of stale MCP write, MCP commit at v3, and an independent Viewer observing both changes and the reloaded committed record. Evidence marker: `NATIVE_NOTE_BODY_PARITY_PASS`. The original seven-tool rehearsal also passes. Real Jazz integration tests cover receipt replay, conflict, preservation of unrelated fields, Viewer denial, and restart.
 
 This is ordinary Markdown body editing only: typed creation beyond rectangles, applet/code/widget source and style editing remain separate capabilities. The provider in this rehearsal is scripted; live provider acceptance is still outstanding.
+
+
+### Fifth increment: typed ordinary note creation (#57)
+
+Native and MCP expose `write_note`, backed by the same `createTypedCanvasNote` service and existing transactional canvas insert. All 12 ordinary Markdown node types (rectangle, text, sheet, ellipse, diamond, soft-diamond, tag, layered-circle, layered-rectangle, thought-cloud, capsule and layered-diamond) use defaults generated from the existing native factory and checked for drift by the frontend test. Current board permission and UUID uniqueness are enforced in the existing insert; an explicit parent must resolve to an existing folder on the board inside the transaction. Raw create remains available to existing MCP clients; read-only grants do not discover the new write. The typed tool does not accept applet/code/widget source, media, slides or folder creation; their specialized contracts remain separate. Use the existing caller UUID to read back after an uncertain result, not a second ID. The paired browser fixture creates an ellipse via chat and a sheet via MCP and compares the committed records in the opposite interface.
