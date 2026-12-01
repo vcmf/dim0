@@ -646,6 +646,7 @@ type InnerProps = {
 }
 
 
+/** Render the active canvas view and arrange board chrome for each client mode. */
 function HarnessCanvasInner({
   theme,
   tool,
@@ -661,7 +662,8 @@ function HarnessCanvasInner({
   const { t } = useCopy()
   const renderView = useRenderCustomNodeView()
   const isBoard = viewMode === "board"
-  const jazzMode = import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
+  // Local boards retain device-only chrome even in a Jazz-enabled web build.
+  const jazzMode = canCollab && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
   // Hide non-essential chrome (toolbar, viewport controls, minimap)
   // during presentation so the canvas reads as a clean slide. Other
   // already-self-hiding chrome (readonly chip, top-right strip) stays
@@ -755,6 +757,21 @@ function HarnessCanvasInner({
             </div>
           </div>
           {!presenting && <HarnessToolbar local={!canCollab} responsiveWeb />}
+        </div>
+      ) : !canCollab && !isTauri() ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-40">
+          <div className="flex min-w-0 items-center gap-2 px-3 py-3">
+            {!presenting && (
+              <BoardBreadcrumb
+                local
+                className="pointer-events-auto min-w-0 flex-1"
+              />
+            )}
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+              {boardActions}
+            </div>
+          </div>
+          {!presenting && <HarnessToolbar local responsiveWeb />}
         </div>
       ) : (
         <>
