@@ -1,6 +1,6 @@
 ---
 name: dim0-board
-description: Operate a shared Dim0 infinite canvas through the board-scoped OAuth MCP tools. Use for reading cards, creating visible canvas nodes, version-checked renames, modifying applet source or shared state, and confirming collaborator attribution. Never infer identity from a ChatGPT name; use Jazz actors and authorized board grants.
+description: Operate a shared Dim0 infinite canvas through the board-scoped OAuth MCP tools. Use for reading cards, creating visible canvas nodes, version-checked title/body edits, modifying applet source or shared state, and confirming collaborator attribution. Never infer identity from a ChatGPT name; use Jazz actors and authorized board grants.
 ---
 
 # Dim0 collaborative board workflow
@@ -31,11 +31,14 @@ if you need a template. Preserve unique ID and board boundaries.
 
 1. Locate the target with `list_canvas_entities` and read its entire record
    with `get_canvas_entity`.
-2. Copy the full `payload`, changing only the intended
-   `label.markdown`/content or applet source field. Keep the same `id`,
-   `graphUid` and all unrelated fields.
-3. Call `update_canvas_entity` with the same board and entity IDs,
-   the record's current `expected_version`, and the full updated payload.
+2. For a title or ordinary Markdown body, call `patch_canvas_entity` with
+   the same board/entity IDs, the current `expected_version`, a new stable
+   `request_id`, and exactly one `field_patch`: `{ "label_markdown": "Title" }`
+   or `{ "content_markdown": "Body" }`. Reuse the same request ID and inputs
+   only for an identical retry. The server preserves unrelated fields.
+3. Executable applet/code source and style are not covered by this typed body
+   operation. Existing raw replacement requires the full current payload,
+   preserving the ID, graph and unrelated fields, with the current version.
 4. If `VERSION_CONFLICT` occurs, **do not retry stale input blindly**.
    Re-read the current version, compare edits and ask which change to keep.
 

@@ -1199,7 +1199,7 @@ try{
   if(!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
   if(assistant){
-    await nativeAssistantProof({board,owner,origin,authorize,connect,success,api});
+    await nativeAssistantProof({board,owner,viewer:await account("Assistant Viewer"),origin,authorize,connect,success,api});
   }else if(rowEditing){
     await runNativeRowEditing(board,owner,other,await account("Viewer"));
   }else if(passiveNote){

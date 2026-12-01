@@ -2,7 +2,7 @@ import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/ren
 import { z } from "zod"
 import { defineTool } from "../engine/types"
 import { createDefaultNote } from "@/features/board/types/note"
-import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasLabel } from "@/features/board/jazz/jazz-canvas-api"
+import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)
@@ -83,14 +83,17 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "edit_note",
-      description: "Rename a note. Use the version read from the board and reuse the request ID for retries of the identical change.",
+      description: "Edit exactly one field: title or markdown body of an ordinary note (not executable source). Read the current version and reuse the request ID for identical retries.",
       parameters: z.object({
         entity_id: entityId, expected_version: z.number().int().positive(),
-        request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/), title: z.string().max(2000),
-      }).strict(),
-      run: async ({ entity_id, expected_version, request_id, title }) => {
+        request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),
+        title: z.string().max(2000).optional(), markdown: z.string().max(16000).optional(),
+      }).strict().refine(args => (args.title !== undefined) !== (args.markdown !== undefined),
+        "Supply exactly one of title or markdown"),
+      run: async ({ entity_id, expected_version, request_id, title, markdown }) => {
         checkScope()
-        return patchJazzCanvasLabel(boardId, entity_id, expected_version, request_id, title)
+        return patchJazzCanvasMarkdown(boardId, entity_id, expected_version, request_id,
+          title !== undefined ? { label_markdown: title } : { content_markdown: markdown! })
       },
     }),
   ]

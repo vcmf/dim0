@@ -17,4 +17,14 @@ describe("native assistant role-scoped discovery", () => {
     expect(tool?.parameters.safeParse({ ...input, board_id: "another" }).success).toBe(false)
     expect(tool?.parameters.safeParse({ ...input, expected_version: -1 }).success).toBe(false)
   })
+
+  it("edits one markdown field and rejects ambiguous or empty patches", () => {
+    const tool = jazzBoardTools("board", null, true, () => {}).find(t => t.name === "edit_note")
+    const base = { entity_id: "00000000-0000-4000-8000-000000000001", expected_version: 1, request_id: "body" }
+    expect(tool?.parameters.safeParse({ ...base, markdown: "New body" }).success).toBe(true)
+    expect(tool?.parameters.safeParse({ ...base, title: "New title" }).success).toBe(true)
+    expect(tool?.parameters.safeParse({ ...base, title: "New title", markdown: "New body" }).success).toBe(false)
+    expect(tool?.parameters.safeParse(base).success).toBe(false)
+    expect(tool?.parameters.safeParse({ ...base, markdown: "x".repeat(16001) }).success).toBe(false)
+  })
 })

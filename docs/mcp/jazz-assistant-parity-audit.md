@@ -14,10 +14,10 @@ Reuse the historical floating frame, existing send control, BYOK streaming clien
 
 All 15 unconditional and four conditional tools from the full local chat catalog are represented. MCP entries refer to the private board endpoint. “Raw” means a client can construct a generic payload and does not have the full validation, convenience or guarantees of the local operation.
 
-| Local tool | Native Jazz chat in first PR | External MCP on baseline | Remaining paired outcome |
+| Local tool | Native Jazz chat (current increment) | External MCP (current increment) | Remaining paired outcome |
 |---|---|---|---|
 | write_note | Rectangle title, markdown and position | create_canvas_entity (raw) | Supported type/source authoring, deterministic placement, validated payloads |
-| edit_note | Versioned rename with request ID | patch_canvas_entity (label), update_canvas_entity (full replacement) | Typed body, source and style edits preserving unrelated concurrent fields |
+| edit_note | Versioned title or ordinary Markdown body patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Body/title parity proven; typed source and style editing remain |
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Pending | create_canvas_entity (raw link) | Validate both endpoints, board and layer; return connector ID |
 | arrange_notes | Pending | Individual raw updates | Share layout, preview bounds, handle concurrent moves and partial failure |
@@ -40,14 +40,14 @@ The separate local aliases create_note, update_note and list_boards are not addi
 
 ### Private MCP inventory in the opposite direction
 
-| Operation advertised to eligible grants | Native chat coverage in first PR | Boundary or dependency |
+| Operation advertised to eligible grants | Native chat coverage (current increment) | Boundary or dependency |
 |---|---|---|
 | list_boards, read_board | Board fixed by route; no matching board discovery/info tools | OAuth discovery is limited to the grant |
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list projects metadata |
 | create_canvas_entity | Rectangle subset | Other node and link types require typed authoring |
 | update_canvas_entity | Pending | Full replacement with expected version |
-| patch_canvas_entity | Label change | Expected version plus stable request ID |
+| patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
 | get_applet_state, update_applet_state | Implemented in the second increment. Native write, external read and stale external write tested | Versioned applet state is independent of canvas source |
 | read_typed_view | Pending | QA gate, read grant plus separate revocable view share |
@@ -80,3 +80,11 @@ For each new board capability, update both inventories, declare scope and read/w
 ### Third increment: board note search
 
 Both clients now expose search_notes over one role-checked server operation. It walks 24 nodes per request in ID order, matches title, body or ID and returns snippets, parent IDs, revisions and a continuation. A client must continue through empty pages. The scan operates on live Jazz data; concurrent creation or deletion may shift offsets. Snapshot-consistent indexing and document attachment search are separate work. The paired fixture compares both clients' complete result for the same query.
+
+### Fourth increment: ordinary note-body editing (#57)
+
+Native `edit_note` accepts exactly one of `title` or `markdown`. MCP `patch_canvas_entity` accepts exactly one of `label_markdown` or `content_markdown` in `field_patch`. Both route to `patchCanvasMarkdown`, retaining current board write authorization, CAS, stable-request receipts, attribution and protected MCP write leases. Only the chosen Markdown field changes; unrelated payload fields remain intact. The additive Jazz migration extends the audit-event field enum without rewriting existing records.
+
+The installed Helium rehearsal, using the scripted provider and real OAuth MCP, verifies native body commit at v2, identical MCP replay, rejection of stale MCP write, MCP commit at v3, and an independent Viewer observing both changes and the reloaded committed record. Evidence marker: `NATIVE_NOTE_BODY_PARITY_PASS`. The original seven-tool rehearsal also passes. Real Jazz integration tests cover receipt replay, conflict, preservation of unrelated fields, Viewer denial, and restart.
+
+This is ordinary Markdown body editing only: typed creation beyond rectangles, applet/code/widget source and style editing remain separate capabilities. The provider in this rehearsal is scripted; live provider acceptance is still outstanding.

@@ -7,6 +7,7 @@
  * transaction before even inspecting the deterministic request receipt.
  */
 import { createHash } from "node:crypto";
+import { z } from "zod";
 import { PersistedWriteRejectedError, WriteWaitTimeoutError, type Db } from "jazz-tools";
 import { app } from "@patchboard/jazz-schema";
 import {
@@ -15,7 +16,16 @@ import {
   type CanvasEntity,
 } from "./canvas-entity-service.ts";
 
-export type CanvasFieldPatch = Readonly<{ label_markdown: string }>;
+/** Exactly one typed markdown field; preserve the legacy label contract. */
+export const canvasFieldPatchSchema = z.union([
+  z.object({label_markdown:z.string().max(2000)}).strict(),
+  z.object({content_markdown:z.string().max(16000)}).strict(),
+]);
+export type CanvasFieldPatch = Readonly<z.infer<typeof canvasFieldPatchSchema>>;
+const markdownNoteTypes = new Set([
+  "rectangle","text","sheet","ellipse","diamond","soft-diamond","tag",
+  "layered-circle","layered-rectangle","thought-cloud","capsule","layered-diamond",
+]);
 export type CanvasVersionedPatchInput = Readonly<{
   boardId: string;
   actorId: string;
@@ -71,14 +81,14 @@ export function canvasPatchOperationIdentity(input:CanvasVersionedPatchInput){
     entityId:jazzCanvasStorageId(input.id),requestId:input.requestId,
     expectedVersion:input.expectedVersion,
     ...ids(input),fingerprint:fingerprint(input),
+    ...("content_markdown" in input.patch ? {field:"content.markdown" as const} : {}),
   };
 }
 
 function validateInput(input:CanvasVersionedPatchInput):void {
   if(!input.actorId || !Number.isSafeInteger(input.expectedVersion) ||
     input.expectedVersion<1 || !/^[a-zA-Z0-9_-]{1,128}$/.test(input.requestId) ||
-    typeof input.patch?.label_markdown!=="string" ||
-    input.patch.label_markdown.length>2000)
+    !canvasFieldPatchSchema.safeParse(input.patch).success)
     throw new CanvasInvalid("Invalid canvas patch request");
   jazzCanvasStorageId(input.id);
 }
@@ -106,7 +116,7 @@ function receiptResult(row:{
  * race test; not a client input, flag, or claim. Authorization is performed
  * after this seam and cannot be skipped by it.
  */
-export async function patchCanvasLabelMarkdown(
+export async function patchCanvasMarkdown(
   db:Db,input:CanvasVersionedPatchInput,
   options:Readonly<{
     beforeTransaction?:()=>Promise<void>;
@@ -133,17 +143,28 @@ export async function patchCanvasLabelMarkdown(
     if(entity.version!==input.expectedVersion)throw new CanvasConflict();
     if(entity.kind!=="node")throw new CanvasInvalid("Only canvas nodes can be patched");
     const old=projectCanvasEntity(entity);
-    const label=old.payload.label;
-    if(!label || typeof label!=="object" || Array.isArray(label))
-      throw new CanvasInvalid("Canvas node has no label object");
+    const body="content_markdown" in input.patch;
+    const field=body?"content":"label";
+    if(body){
+      const style=old.payload.style;
+      if(old.payload.type!=="note" || !style || typeof style!=="object" ||
+        Array.isArray(style) || typeof style.type!=="string" || !markdownNoteTypes.has(style.type))
+        throw new CanvasInvalid("Content patch requires an ordinary markdown note");
+    }
+    const previous=old.payload[field];
+    // Ordinary notes can have no body yet; do not silently overwrite malformed rich text.
+    if((!body || previous!==undefined) &&
+      (!previous || typeof previous!=="object" || Array.isArray(previous)))
+      throw new CanvasInvalid("Canvas node has no valid "+field+" object");
+    const markdown="content_markdown" in input.patch?input.patch.content_markdown:input.patch.label_markdown;
     const nextVersion=entity.version+1;
     const payload={...old.payload,
       version:nextVersion,
-      label:{...label,markdown:input.patch.label_markdown}
+      [field]:{...(previous as Record<string,unknown> | undefined),markdown}
     };
+
     validateCanvasPayload(input.boardId,"node",payload);
-    // Entire content, geometry, graph, kind and ID are preserved; only
-    // label.markdown and synchronized payload.version are changed.
+    // Preserve all other fields and synchronize the payload version.
     tx.update(app.canvasEntities,storageId,{
       payload,version:nextVersion,updatedBy:input.actorId
     });
@@ -157,7 +178,7 @@ export async function patchCanvasLabelMarkdown(
       boardId:input.boardId,entityId:storageId,actorId:input.actorId,
       requestId:input.requestId,receiptId,
       previousVersion:entity.version,committedVersion:nextVersion,
-      field:"label.markdown"
+      field:body?"content.markdown":"label.markdown"
     },{id:eventId});
     return {...old,payload,version:nextVersion,updatedBy:input.actorId,
       previousVersion:entity.version,receiptId,eventId,replayed:false};
@@ -181,3 +202,6 @@ export async function patchCanvasLabelMarkdown(
     throw new CanvasPatchCommitUnknown(input.requestId,receiptId);
   }
 }
+
+/** Backward-compatible name used by the original ACC-051 test clients. */
+export const patchCanvasLabelMarkdown=patchCanvasMarkdown;

@@ -23,7 +23,7 @@ import {
   CanvasPermissionDenied, CanvasConflict, CanvasInvalid, type CanvasPayload,
 } from "./canvas-entity-service.ts";
 import { getSharedAppletState, saveSharedAppletState } from "./applet-state-service.ts";
-import { patchCanvasLabelMarkdown, canvasPatchOperationIdentity, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
+import { patchCanvasMarkdown, canvasFieldPatchSchema, canvasPatchOperationIdentity, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
 import {createTextTable,textTableOperationIdentity,
   TypedCatalogInvalid,TypedCatalogConflict,TypedCatalogCommitUnknown
 } from "./typed-catalog.ts";
@@ -357,20 +357,20 @@ async function executePrivateMcp(
   },undefined,{tool:"update_canvas_entity"}));
 
   if (canWrite()) mcpServer.registerTool("patch_canvas_entity", {
-    description:"Patch one canvas note label.markdown with version CAS and a stable request_id; authoritative Jazz transaction writes entity, receipt and audit event once.",
+    description:"Patch exactly one note field: label_markdown (title) or content_markdown (ordinary markdown body, not executable source). Use version CAS and a stable request_id; Jazz commits the entity, receipt and event once.",
     annotations:{readOnlyHint:false,destructiveHint:false},
     inputSchema:z.object({
       board_id:boardId,entity_id:canvasId,
       expected_version:z.number().int().positive(),
       request_id:z.string().trim().min(1).max(128),
-      field_patch:z.object({label_markdown:z.string().max(2000)}).strict()
+      field_patch:canvasFieldPatchSchema
     }).strict(),
   },async ({board_id,entity_id,expected_version,request_id,field_patch})=> withWriteLease(async()=>{
     if(!admitted("board:write"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
     if(!canWrite())return errorText("INSUFFICIENT_SCOPE: board:write required");
     if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
     try {
-      const updated=await patchCanvasLabelMarkdown(db,{
+      const updated=await patchCanvasMarkdown(db,{
         boardId:board_id,actorId,id:entity_id,
         expectedVersion:expected_version,requestId:request_id,patch:field_patch,
       },{beforeWriteSubmit});

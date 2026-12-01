@@ -164,7 +164,7 @@ export const schema = s.defineSchema({
     boardId: s.uuid(), entityId: s.uuid(), actorId: s.uuid(),
     requestId: s.string(), receiptId: s.uuid(),
     previousVersion: s.int(), committedVersion: s.int(),
-    field: s.enum("label.markdown"),
+    field: s.enum("label.markdown","content.markdown"),
   }, { board: s.rel("boards", "boardId") })
     .indexOnly(["boardId", "entityId"]),
   /**
