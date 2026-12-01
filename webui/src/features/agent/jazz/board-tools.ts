@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzNote, navigateJazzFolder, createJazzFolder, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -69,6 +69,17 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name: "move_canvas_entities",
+      description: "Atomically move 1-100 versioned entities to a folder or root (null). Include connected endpoints and their links together. Select folder roots without descendants. Reuse request_id only for identical retries.",
+      parameters: z.object({ entities: z.array(z.object({ entity_id: entityId,
+        expected_version: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER - 1) }).strict()).min(1).max(100),
+        parent_id: entityId.nullable(), request_id: z.string().regex(/^[A-Za-z0-9_-]{1,128}$/) }).strict(),
+      run: async input => {
+        checkScope()
+        return moveJazzCanvasEntities(boardId, input)
+      },
+    }),
     defineTool({
       name: "create_folder",
       description: "Create a navigable folder with a fresh UUID, title and coordinates. Omit parent_id for the working folder, or set null for root.",

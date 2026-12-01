@@ -167,6 +167,11 @@ export const schema = s.defineSchema({
     field: s.enum("label.markdown","content.markdown"),
   }, { board: s.rel("boards", "boardId") })
     .indexOnly(["boardId", "entityId"]),
+  /** Server-only receipt for atomic multi-entity canvas mutations. */
+  canvasBatchReceipts: s.table({
+    boardId: s.uuid(), actorId: s.uuid(), requestId: s.string(),
+    operation: s.string(), fingerprint: s.string(), committedEntities: s.json(),
+  }, { board: s.rel("boards", "boardId") }).indexOnly(["boardId", "actorId", "requestId"]),
   /**
    * QA-gated first TYPED relational-record vertical slice. Separate from
    * Dim0 Canvas JSON and its receipt namespace. All five tables are backend-
@@ -349,6 +354,7 @@ export const permissions = definePermissions({
   },
   canvasPatchReceipts: { read: false, insert: false, update: false, delete: false },
   canvasPatchEvents: { read: false, insert: false, update: false, delete: false },
+  canvasBatchReceipts: { read: false, insert: false, update: false, delete: false },
   typedCatalogReceipts: { read: false, insert: false, update: false, delete: false },
   typedCatalogEvents: { read: false, insert: false, update: false, delete: false },
   typedDatasets: { read: false, insert: false, update: false, delete: false },

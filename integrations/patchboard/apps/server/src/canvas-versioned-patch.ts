@@ -46,7 +46,7 @@ export class CanvasPatchCommitUnknown extends Error {
     super("COMMIT_OUTCOME_UNKNOWN"); this.name="CanvasPatchCommitUnknown";
   }
 }
-const uuidFromHash=(namespace:string,...parts:string[])=>{
+export const uuidFromHash=(namespace:string,...parts:string[])=>{
   const bytes=createHash("sha256").update(namespace).update("\0")
     .update(parts.join("\0")).digest().subarray(0,16);
   bytes[6]=(bytes[6]!&0x0f)|0x50;

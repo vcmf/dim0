@@ -1,6 +1,7 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
+import { moveCanvasEntities, moveCanvasInput, canvasReparentIdentity } from "./canvas-reparent.ts";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { access, mkdir, writeFile } from "node:fs/promises";
@@ -334,6 +335,19 @@ async function executePrivateMcp(
       return output(await getCanvasEntity(db, board_id, actorId, entity_id));
     } catch (error) { return canvasFailure(error); }
   });
+
+  if (canWrite()) mcpServer.registerTool("move_canvas_entities", {
+    description: "Atomically move 1-100 versioned canvas entities to a folder or root (null). Include connected endpoints and their links together. Move folder roots without selecting descendants. Reuse request_id only for identical retries.",
+    annotations: { readOnlyHint: false, destructiveHint: false },
+    inputSchema: moveCanvasInput.extend({ board_id: boardId }),
+  }, async ({ board_id, ...input }) => withWriteLease(async () => {
+    if (!admitted("board:write")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await moveCanvasEntities(db, board_id, actorId, input, { beforeWriteSubmit })); }
+    catch (error) { return canvasFailure(error); }
+  }, input.request_id, { tool: "move_canvas_entities",
+    ...(board_id === grant.boardId ? { identity: canvasReparentIdentity(board_id, actorId, input) } : {}),
+  }));
 
   if (canWrite()) mcpServer.registerTool("create_folder", {
     description: "Create a navigable folder with a fresh UUID, title and coordinates. Optional parent_id selects its parent folder; omit for root. Existing depth and per-layer limits apply.",
