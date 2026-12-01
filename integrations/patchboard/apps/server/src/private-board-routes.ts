@@ -1,6 +1,7 @@
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
 import { navigateCanvasFolder, navigateFolderInput } from "./canvas-folder-navigation.ts";
+import { moveCanvasEntities, moveCanvasInput } from "./canvas-reparent.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { z } from "zod";
@@ -600,6 +601,10 @@ export async function privateBoardRequest(
         expectedVersion:parsed.expected_version,
         requestId:parsed.request_id,set:parsed.set
       }));
+    }
+    if (pathname === "/patchboard-private/api/canvas/move" && request.method === "POST") {
+      const { board_id, ...input } = moveCanvasInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32_768));
+      return json(await moveCanvasEntities(db, board_id, accountId, input));
     }
     if (pathname === "/patchboard-private/api/canvas/create-folder" && request.method === "POST") {
       const { board_id, ...input } = createFolderInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 16_384));

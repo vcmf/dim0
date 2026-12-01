@@ -190,3 +190,12 @@ export function createJazzFolder(boardId: string, input: {
 }): Promise<JazzCanvasRecord> {
   return jsonRequest("create folder", "/create-folder", { method: "POST", data: { board_id: boardId, ...input } })
 }
+
+
+/** Atomically reparent versioned entities using the shared Jazz batch command. */
+export function moveJazzCanvasEntities(boardId: string, input: {
+  entities: { entity_id: string; expected_version: number }[];
+  parent_id: string | null; request_id: string;
+}) {
+  return jsonRequest("move entities", "/move", { method: "POST", data: { board_id: boardId, ...input } })
+}

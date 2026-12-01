@@ -45,6 +45,16 @@ children. Use the returned `folder_id` explicitly in subsequent writes;
 MCP navigation never changes a global cursor or the user's on-screen view.
 An existing folder's deep link uses the board URL with `?root_id=<folder-id>`.
 
+## Move cards between folders
+
+Call `move_canvas_entities` with `board_id`, `entities` (1–100 objects with
+`entity_id` and current `expected_version`), `parent_id` (folder UUID or null
+for root), and a stable `request_id`. Include connected nodes and their links
+together; move a folder by its ID, not its descendants. The move is atomic
+and preserves content, geometry and applet state. Reuse an identical request
+ID only for an identical retry. On conflict, re-read; never replay a stale move
+under a new request ID without considering intervening edits.
+
 ## Rename or edit a card without losing fields
 
 1. Locate the target with `list_canvas_entities` and read its entire record

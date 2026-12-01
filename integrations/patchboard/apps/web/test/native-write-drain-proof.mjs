@@ -277,6 +277,7 @@ try {
       ["write_note",{...base,id:randomUUID(),title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
       ["create_folder",{...base,id:randomUUID(),title:"Folder lease fixture",x:0,y:0}],
       ["create_canvas_entity",{...base,kind:"node",payload:payload(boardB,appletId,1,"one",style)}],
+      ["move_canvas_entities",{...base,entities:[{entity_id:appletId,expected_version:1}],parent_id:null,request_id:randomUUID()}],
       ["update_canvas_entity",{...base,entity_id:appletId,expected_version:1,payload:payload(boardB,appletId,2,"two",style)}],
       ["patch_canvas_entity",{...base,entity_id:appletId,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"three"}}],
       ["update_applet_state",{...base,note_id:appletId,expected_version:0,value:{count:1}}],

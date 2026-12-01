@@ -10,6 +10,7 @@ import type { DatabaseSync } from "node:sqlite";
 import type { Db } from "jazz-tools";
 import {app} from "@patchboard/jazz-schema";
 import type {canvasPatchOperationIdentity} from "../canvas-versioned-patch.ts";
+import type {canvasReparentIdentity} from "../canvas-reparent.ts";
 import type {textTableOperationIdentity} from "../typed-catalog.ts";
 import type {typedRecordOperationIdentity} from "../typed-record-patch.ts";
 import {
@@ -22,10 +23,10 @@ export type ProtectedMcpWriteLease=Readonly<{
   id:string;grantId:string;admissionId:string;
 }>;
 export type McpLeaseOperation=Readonly<{
-  tool:"create_note"|"write_note"|"create_folder"|"create_canvas_entity"|"update_canvas_entity"|
+  tool:"create_note"|"write_note"|"create_folder"|"move_canvas_entities"|"create_canvas_entity"|"update_canvas_entity"|
     "patch_canvas_entity"|"delete_canvas_entity"|"update_applet_state"|
     "patch_typed_record"|"call-api-write";
-  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;
+  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;
 }>;
 function serialized<T>(db:DatabaseSync,action:()=>T):T {
   db.exec("BEGIN IMMEDIATE");
@@ -49,7 +50,7 @@ export function beginProtectedMcpWriteLease(
         throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
     }
     if(operation?.identity &&
-      (!["patch_canvas_entity","patch_typed_record","call-api-write"].includes(operation.tool) ||
+      (!["patch_canvas_entity","move_canvas_entities","patch_typed_record","call-api-write"].includes(operation.tool) ||
         operation.identity.tool!==operation.tool ||
         operation.identity.boardId!==grant.boardId))
       throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
@@ -164,6 +165,17 @@ function isCanvasLeaseIdentity(value:unknown):value is ReturnType<typeof canvasP
     typeof v.fingerprint==="string" && /^[a-f0-9]{64}$/.test(v.fingerprint);
 }
 
+/** Batch receipts are committed atomically with every changed entity. */
+function isCanvasBatchLeaseIdentity(value:unknown):value is ReturnType<typeof canvasReparentIdentity>{
+  if(!value || typeof value!=="object" || Array.isArray(value))return false;
+  const v=value as Record<string,unknown>;
+  const uuid=(id:unknown)=>typeof id==="string" &&
+    /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
+  return v.tool==="move_canvas_entities" && uuid(v.receiptId) && uuid(v.boardId) && uuid(v.actorId) &&
+    typeof v.requestId==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(v.requestId) &&
+    typeof v.fingerprint==="string" && /^[a-f0-9]{64}$/.test(v.fingerprint);
+}
+
 /** Recovery is deliberately server-only. No timer or HTTP caller may invoke it. */
 export type LeaseReconciliation=Readonly<{
   status:"WORKER_MAY_STILL_COMMIT"|"UNKNOWN_OPERATION"|"NO_RECEIPT"|
@@ -184,16 +196,17 @@ export async function reconcileTerminatedCanvasWriteLease(
   // The proof requires a separately verified dead/fenced worker. A missing
   // Jazz receipt alone says NOTHING about an in-flight worker's future commit.
   if(!proof.workerTerminated)return {status:"WORKER_MAY_STILL_COMMIT",settled:false};
-  if(row.tool_name!=="patch_canvas_entity" || !row.operation_identity)
+  if(!["patch_canvas_entity","move_canvas_entities"].includes(row.tool_name) || !row.operation_identity)
     return {status:"UNKNOWN_OPERATION",settled:false};
   if(!row.verified_subject_id || !row.verified_board_id)
     return {status:"UNKNOWN_OPERATION",settled:false};
   let parsed:unknown;
   try{parsed=JSON.parse(row.operation_identity);}
   catch{return {status:"UNKNOWN_OPERATION",settled:false};}
-  if(!isCanvasLeaseIdentity(parsed))
+  if(!isCanvasLeaseIdentity(parsed) && !isCanvasBatchLeaseIdentity(parsed))
     return {status:"UNKNOWN_OPERATION",settled:false};
   const identity=parsed;
+  if(identity.tool!==row.tool_name)return {status:"UNKNOWN_OPERATION",settled:false};
   const admitted=sql.prepare(`SELECT board_id,user_id FROM patchboard_mcp_admission
     WHERE id=? AND grant_id=?`).get(row.admission_id,row.grant_id) as
     {board_id:string;user_id:string}|undefined;
@@ -211,6 +224,17 @@ export async function reconcileTerminatedCanvasWriteLease(
     (admitted && (admitted.board_id!==identity.boardId ||
       admitted.user_id!==grant.user_id)))
     return {status:"RECEIPT_MISMATCH",settled:false};
+  if(identity.tool==="move_canvas_entities"){
+    const batch=await jazz.one(app.canvasBatchReceipts.where({id:identity.receiptId}),{tier:"remote"});
+    if(!batch)return {status:"NO_RECEIPT",settled:false};
+    if(batch.boardId!==identity.boardId || batch.actorId!==identity.actorId ||
+      batch.requestId!==identity.requestId || batch.operation!=="reparent" ||
+      batch.fingerprint!==identity.fingerprint || !Array.isArray(batch.committedEntities) ||
+      batch.committedEntities.length<1)
+      return {status:"RECEIPT_MISMATCH",settled:false};
+    settleProtectedMcpWriteLease(sql,{id:row.id,grantId:row.grant_id,admissionId:row.admission_id});
+    return {status:"PROVED_COMMITTED",settled:true};
+  }
   const receipt=await jazz.one(
     app.canvasPatchReceipts.where({id:identity.receiptId}),{tier:"remote"});
   if(!receipt)return {status:"NO_RECEIPT",settled:false};

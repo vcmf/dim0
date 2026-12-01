@@ -64,6 +64,12 @@
       "update": "false",
       "delete": "false"
     },
+    "canvasBatchReceipts": {
+      "read": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
+    },
     "canvasEntities": {
       "read": {
         "anyOf": [

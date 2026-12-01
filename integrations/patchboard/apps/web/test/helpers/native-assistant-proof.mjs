@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -212,6 +212,49 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(nestedRead.status,200)
   assert.deepEqual(nestedRead.body,nestedRecord)
   console.log("NATIVE_FOLDER_PARITY_PASS",JSON.stringify({nativeFolder:true,mcpNestedFolder:true,navigateUp:true,childVersion:1,viewerReload:true,depthDenied:true}))
+  const moveCommand={entities:[{entity_id:nested,expected_version:1}],parent_id:inner,request_id:randomUUID()}
+  let moveTurn=0, externalMoved
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(moveTurn++===0){
+      delta={tool_calls:[{index:0,id:"move-1",type:"function",function:{name:"move_canvas_entities",arguments:JSON.stringify(moveCommand)}}]}
+    }else if(moveTurn===2){
+      const receipt=JSON.parse(model.messages.at(-1).content)
+      assert.equal(receipt.replayed,false)
+      assert.deepEqual(receipt.entities,[{id:nested,version:2,updatedBy:owner.identity.accountId,parent_id:inner}])
+      const moved=await call("get_canvas_entity",{entity_id:nested})
+      assert.deepEqual(moved.payload,{...nestedRecord.payload,version:2,parentId:inner})
+      assert.deepEqual(await call("move_canvas_entities",moveCommand),{...receipt,replayed:true})
+      const rejected=await client.callTool({name:"move_canvas_entities",arguments:{board_id:board,...moveCommand,request_id:randomUUID()}})
+      assert.equal(rejected.isError,true)
+      assert.match(rejected.content[0].text,/VERSION_CONFLICT/)
+      await viewer.page.goto(origin+"/boards/"+board+"?root_id="+inner)
+      await expect(viewer.page.getByRole("button",{name:"Nested parity sheet",exact:true})).toBeVisible({timeout:30000})
+      await call("move_canvas_entities",{entities:[{entity_id:nested,expected_version:2}],parent_id:outer,request_id:randomUUID()})
+      externalMoved=await call("get_canvas_entity",{entity_id:nested})
+      assert.deepEqual(externalMoved.payload,{...nestedRecord.payload,version:3,parentId:outer})
+      delta={tool_calls:[{index:0,id:"move-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:nested})}}]}
+    }else{
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),externalMoved)
+      delta={content:"Move parity complete."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Move the nested note to the inner folder")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Move parity complete.",{timeout:30000})
+  assert.equal(moveTurn,3)
+  await viewer.page.goto(origin+"/boards/"+board+"?root_id="+outer)
+  await viewer.page.reload()
+  await expect(viewer.page.getByRole("button",{name:"Nested parity sheet",exact:true})).toBeVisible({timeout:30000})
+  await expect(viewer.page.locator(".ProseMirror").getByText("Nested via native chat",{exact:true})).toBeVisible({timeout:30000})
+  const movedRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+nested)
+  assert.equal(movedRead.status,200)
+  assert.deepEqual(movedRead.body,externalMoved)
+  console.log("NATIVE_REPARENT_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)
@@ -245,5 +288,5 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   const denied = await client.callTool({name:"search_notes",arguments:{board_id:randomUUID(),query:"fixture"}})
   assert.equal(denied.isError,true)
   assert.match(denied.content[0].text,/BOARD_ACCESS_DENIED/)
-  console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:steps.map(s=>s[0]),version:3}))
+  console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:Object.keys(peers).sort(),version:3}))
 }
