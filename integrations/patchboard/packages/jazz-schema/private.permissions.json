@@ -117,6 +117,12 @@
       "update": "false",
       "delete": "false"
     },
+    "legacyCanvasNoteMigrations": {
+      "read": "false",
+      "insert": "false",
+      "update": "false",
+      "delete": "false"
+    },
     "mcpRequests": {
       "read": "false",
       "insert": "false",

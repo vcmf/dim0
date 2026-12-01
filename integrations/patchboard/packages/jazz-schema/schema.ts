@@ -167,6 +167,16 @@ export const schema = s.defineSchema({
     field: s.enum("label.markdown","content.markdown"),
   }, { board: s.rel("boards", "boardId") })
     .indexOnly(["boardId", "entityId"]),
+  /** Server-only reversible legacy note import ledger. Original shapes and
+   * mcpRequests remain authoritative for compatibility consumers.
+   * The ledger row ID is the original shape ID, not a new random identifier.
+   */
+  legacyCanvasNoteMigrations: s.table({
+    boardId: s.uuid(), canvasId: s.uuid(), sourceHash: s.string(),
+    sourceSnapshot: s.json(), sourceReceiptIds: s.json(),
+    initialPayloadHash: s.string(), migratedBy: s.uuid(), migratedAt: s.string(),
+    state: s.enum("imported", "rolled_back"), rolledBackBy: s.uuid().optional(),
+  }, { board: s.rel("boards", "boardId") }).indexOnly(["boardId", "canvasId"]),
   /** Server-owned extracted text. The row ID is the canonical canvas document ID;
    * content revision is independent of geometry/version-only changes.
    */
@@ -363,6 +373,7 @@ export const permissions = definePermissions({
   canvasPatchEvents: { read: false, insert: false, update: false, delete: false },
   canvasBatchReceipts: { read: false, insert: false, update: false, delete: false },
   canvasDocumentTexts: { read: false, insert: false, update: false, delete: false },
+  legacyCanvasNoteMigrations: { read: false, insert: false, update: false, delete: false },
   typedCatalogReceipts: { read: false, insert: false, update: false, delete: false },
   typedCatalogEvents: { read: false, insert: false, update: false, delete: false },
   typedDatasets: { read: false, insert: false, update: false, delete: false },

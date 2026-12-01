@@ -4,7 +4,7 @@ import { expect } from "@playwright/test"
 
 
 /** Run the shipped composer and browser agent. Only the provider transport is scripted. */
-export async function nativeAssistantProof({ board, owner, viewer, origin, authorize, connect, success, api }) {
+export async function nativeAssistantProof({ board, owner, viewer, origin, authorize, connect, success, api, importedLegacyId }) {
   const page = owner.page
   const client = await connect(await authorize(owner, board, "board:read board:write", "Assistant parity rehearsal"))
   const call = (name, args) => client.callTool({name, arguments:{board_id:board, ...args}}).then(success)
@@ -36,6 +36,21 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     assert.deepEqual(body.tools.map(t => t.function.name).sort(), Object.keys(peers).sort())
     if(turn===0)assert.ok(body.messages.at(-1).content.includes('"board_title":"'+descriptor.boards[0].title+'"'))
     for (const peer of Object.values(peers)) assert.ok(externalTools.has(peer), peer)
+    if(importedLegacyId&&turn>=8){
+      let delta;
+      if(turn===8){
+        delta={tool_calls:[{index:0,id:"legacy-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:importedLegacyId})}}]};
+      }else if(turn===9){
+        const result=JSON.parse(body.messages.at(-1).content);
+        assert.equal(result.id,importedLegacyId);assert.equal(result.version,1);
+        assert.equal(result.payload.content.markdown,"Legacy MCP note");
+        assert.deepEqual(result,await call("get_canvas_entity",{entity_id:importedLegacyId}));
+        delta={content:"Legacy note readback complete."};
+      }else throw new Error("Unexpected legacy readback turn");
+      turn++;
+      await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"});
+      return;
+    }
     if (turn > 0) {
       const result = JSON.parse(body.messages.at(-1).content)
       assert.ok(!result.error, JSON.stringify(result))
@@ -69,6 +84,12 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   await page.getByRole("button",{name:"Send",exact:true}).click()
   await expect(page.getByRole("log")).toContainText("Paired operation complete.",{timeout:30000})
   assert.equal(turn,8)
+  if(importedLegacyId){
+    await page.getByLabel("Ask this board").fill("Read the migrated legacy note")
+    await page.getByRole("button",{name:"Send",exact:true}).click()
+    await expect(page.getByRole("log")).toContainText("Legacy note readback complete.",{timeout:30000})
+    assert.equal(turn,10)
+  }
   const state = await call("get_applet_state",{note_id:applet})
   assert.deepEqual(state.value,{count:7})
   assert.equal(state.version,1)

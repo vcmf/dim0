@@ -245,3 +245,31 @@ versioned data entitlement (scoped to the board and permitted datasets/views),
 including Owner-only row insertion, current editor field policy and a separate
 revocable view credential. Existing board:write grants do not silently acquire
 production data writes; QA flag must not be used as a production switch.
+
+### Reversible legacy notes migration
+
+Prepared the operator-only legacyCanvasNoteMigrations ledger and offline
+plan/apply/rollback tool. See [the runbook](legacy-note-migration-runbook.md).
+The source app.shapes and app.mcpRequests remain unchanged, and all three
+legacy createMcpNote callers remain available. Original UUIDs are preferred,
+deterministic fallback IDs are reported for collisions, blocked collisions
+are not overwritten. The ledger preserves source text/geometry/fill/stacking,
+historical author ID/name (including null for unverified guests), receipt IDs,
+mapping, source/target hashes and migration actor; canonical updatedBy
+records the import actor. No original timestamp is invented. Rollback
+removes only unchanged, unreferenced imports and retains a tombstone.
+
+Focused Jazz regression LEGACY_CANVAS_MIGRATION_PASS: 5 source notes, 4
+imports, 2 collisions (1 blocked), exact legacy receipt replays, reopened
+store, second run created 0, safe rollback removed 1 while preserving a
+later edit, linked record and source-diverged record. Live store not
+modified. Cutover and consumer retirement remain open; the command does not
+introduce dual-write or automatic legacy reconciliation.
+
+Installed Helium NATIVE_LEGACY_MIGRATION_PASS: old private browser and MCP
+create paths seeded two notes; graceful stop, real offline CLI plan/apply and
+second apply created 2 then 0; restarted store preserved the original
+read_board result and create_note receipt replay; native chat and MCP
+returned the identical imported entity at v1. The first attempted scripted
+journey exceeded the existing per-turn tool budget, so the migrated read
+was moved to a separate turn; the complete rerun passed.
