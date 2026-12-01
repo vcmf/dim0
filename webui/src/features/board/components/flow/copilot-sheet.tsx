@@ -1,3 +1,5 @@
+import type React from "react"
+import { useCopy } from "@/i18n"
 import { Button } from '@/components/ui/button'
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Chat } from '@/features/agent/components/chat-view'
@@ -28,46 +30,8 @@ export function CopilotSheet({
   local = false,
   syncTranscript = false,
 }: CopilotSheetProps) {
-  return (
-    <Sheet open={open} onOpenChange={onOpenChange} modal={false} disablePointerDismissal>
-      <SheetContent
-        side="right"
-        showOverlay={false}
-        showClose={false}
-        className="md:w-[500px] md:max-w-[92vw] w-full bg-background text-sidebar-foreground border-l-1 border-border/70 p-0 shadow-sm z-[60]"
-      >
-        {/* Radix Dialog primitive requires an accessible title for content. */}
-        <SheetHeader className="sr-only">
-          <SheetTitle>Board Assistant</SheetTitle>
-        </SheetHeader>
-        <div className="px-4 py-3 flex items-center justify-between gap-3">
-          <div className="flex items-center gap-2 text-sm font-medium">
-            <div className="flex items-center justify-center rounded-md bg-gradient-to-br from-wiki-link to-secondary-foreground size-6 shadow-sm">
-              <SparklesIcon className="size-3.5 text-primary-foreground" weight="fill" />
-            </div>
-            Board Assistant
-          </div>
-          <div className="flex items-center gap-1">
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onOpenFullChat(currentChatId)}
-              title="Open full chat view"
-              aria-label="Open full chat view"
-            >
-              <ExternalLinkIcon className="size-4" strokeWidth={2} />
-            </Button>
-            <Button
-              variant="ghost"
-              size="icon"
-              onClick={() => onOpenChange(false)}
-              title="Close"
-              aria-label="Close"
-            >
-              <ArrowExpandIcon className="size-4" strokeWidth={2} />
-            </Button>
-          </div>
-        </div>
+  return <CopilotSheetFrame open={open} onOpenChange={onOpenChange}
+    onOpenFullChat={() => onOpenFullChat(currentChatId)}>
         <div className="flex-1 relative overflow-y-auto scrollbar-thin">
           {/* Lazy-mount the chat tree only while the sheet is actually open.
              This keeps the heavy Conversation + message-history mount cost
@@ -88,6 +52,61 @@ export function CopilotSheet({
             </div>
           ) : null}
         </div>
+  </CopilotSheetFrame>
+}
+
+
+/** Original non-modal right-side chat chrome, with runtime-owned contents. */
+export function CopilotSheetFrame({ open, onOpenChange, onOpenFullChat, children, native = false }: {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  onOpenFullChat?: () => void
+  children: React.ReactNode
+  native?: boolean
+}) {
+  const { t } = useCopy()
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange} modal={false} disablePointerDismissal>
+      <SheetContent
+        side="right"
+        showOverlay={false}
+        showClose={false}
+        data-fit-edge={native ? "right" : undefined}
+        className="md:w-[500px] md:max-w-[92vw] w-full bg-background text-sidebar-foreground border-l-1 border-border/70 p-0 shadow-sm z-[60]"
+      >
+        {/* Radix Dialog primitive requires an accessible title for content. */}
+        <SheetHeader className="sr-only">
+          <SheetTitle>{t("Board assistant")}</SheetTitle>
+        </SheetHeader>
+        <div className="px-4 py-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-sm font-medium">
+            <div className="flex items-center justify-center rounded-md bg-gradient-to-br from-wiki-link to-secondary-foreground size-6 shadow-sm">
+              <SparklesIcon className="size-3.5 text-primary-foreground" weight="fill" />
+            </div>
+            {t("Board assistant")}
+          </div>
+          <div className="flex items-center gap-1">
+            {onOpenFullChat && <Button
+              variant="ghost"
+              size="icon"
+              onClick={onOpenFullChat}
+              title="Open full chat view"
+              aria-label="Open full chat view"
+            >
+              <ExternalLinkIcon className="size-4" strokeWidth={2} />
+            </Button>}
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={() => onOpenChange(false)}
+              title={t("Close")}
+              aria-label={t("Close")}
+            >
+              <ArrowExpandIcon className="size-4" strokeWidth={2} />
+            </Button>
+          </div>
+        </div>
+        {children}
       </SheetContent>
     </Sheet>
   )

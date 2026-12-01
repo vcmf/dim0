@@ -79,6 +79,7 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   await page.getByRole("button",{name:"Model settings",exact:true}).click();
   await page.getByLabel("Model ID",{exact:true}).fill("fixture-model");
   await page.getByLabel("Provider API key").fill("synthetic-test-key");
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   const submit=async question=>{
     await page.getByLabel("Ask this board").fill(question);
     await page.getByRole("button",{name:"Send",exact:true}).click();
@@ -96,6 +97,7 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   link=origin+"/shared-view/"+board+"/"+created.datasetId+"/"+created.defaultViewId+"#share="+secret;
   await page.getByRole("button",{name:"Model settings",exact:true}).click();
   await page.getByLabel("Shared view link (not sent to model)").fill(link);
+  await page.getByRole("button",{name:"Done",exact:true}).click();
   await submit("Edit the row and read the authorized view");
   await expect(page.getByRole("log")).toContainText("Typed data parity complete.");
   assert.equal(turn,8);
