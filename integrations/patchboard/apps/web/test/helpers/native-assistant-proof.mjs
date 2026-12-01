@@ -4,7 +4,7 @@ import { expect } from "@playwright/test"
 
 
 /** Run the shipped composer and browser agent. Only the provider transport is scripted. */
-export async function nativeAssistantProof({ board, owner, origin, authorize, connect, success, api }) {
+export async function nativeAssistantProof({ board, owner, viewer, origin, authorize, connect, success, api }) {
   const page = owner.page
   const client = await connect(await authorize(owner, board, "board:read board:write", "Assistant parity rehearsal"))
   const call = (name, args) => client.callTool({name, arguments:{board_id:board, ...args}}).then(success)
@@ -70,6 +70,74 @@ export async function nativeAssistantProof({ board, owner, origin, authorize, co
   assert.equal(record.updatedBy,owner.identity.accountId)
   assert.equal(record.payload.label.markdown,"Renamed from chat")
   assert.equal(record.payload.content.markdown,"Paired test")
+  // A separate real collaborator observes the body on a sheet before and after each adapter writes.
+  const sheet = randomUUID()
+  const sheetRecord = await call("create_canvas_entity",{kind:"node",payload:{
+    ...record.payload,id:sheet,version:1,style:{...record.payload.style,type:"sheet"},
+    minWidth:440,minHeight:440,label:{markdown:"Body parity note"},content:{markdown:"Original body"},
+    properties:{...record.payload.properties,nodePosition:{...record.payload.properties.nodePosition,position:{x:420,y:90}}},
+  }})
+  assert.equal(sheetRecord.version,1)
+  const before = await call("get_canvas_entity",{entity_id:sheet})
+  const invite = await api(page,"invite",{board_id:board,role:"viewer"})
+  assert.equal(invite.status,201)
+  const joined = await api(viewer.page,"join",{board_id:board,token:new URL(invite.body.invite_url).searchParams.get("invite")})
+  assert.equal(joined.status,200)
+  await viewer.page.goto(origin+"/boards/"+board)
+  const visibleBody = async text => {
+    await expect(viewer.page.getByRole("button",{name:"Body parity note",exact:true})).toBeVisible({timeout:30000})
+    await expect(viewer.page.locator(".ProseMirror").getByText(text,{exact:true})).toBeVisible({timeout:30000})
+  }
+  await visibleBody("Original body")
+  await page.bringToFront()
+  const bodyRequest = randomUUID()
+  const fromChat = "Body edited by native assistant"
+  let bodyTurn = 0, chatReceipt
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model = route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    let delta
+    if(bodyTurn++===0){
+      delta={tool_calls:[{index:0,id:"body-1",type:"function",function:{name:"edit_note",arguments:JSON.stringify({
+        entity_id:sheet,expected_version:1,request_id:bodyRequest,markdown:fromChat,
+      })}}]}
+    }else{
+      chatReceipt=JSON.parse(model.messages.at(-1).content)
+      assert.equal(chatReceipt.version,2)
+      assert.equal(chatReceipt.payload.content.markdown,fromChat)
+      delta={content:"Note body changed."}
+    }
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Update the body of Body parity note")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Note body changed.",{timeout:30000})
+  assert.equal(bodyTurn,2)
+  const chatState = await call("get_canvas_entity",{entity_id:sheet})
+  assert.deepEqual(chatState.payload,{...before.payload,version:2,content:{markdown:fromChat}})
+  assert.equal(chatState.updatedBy,owner.identity.accountId)
+  await visibleBody(fromChat)
+  const replay=await call("patch_canvas_entity",{entity_id:sheet,expected_version:1,request_id:bodyRequest,field_patch:{content_markdown:fromChat}})
+  assert.equal(replay.replayed,true)
+  assert.equal(replay.receiptId,chatReceipt.receiptId)
+  const staleBody=await client.callTool({name:"patch_canvas_entity",arguments:{
+    board_id:board,entity_id:sheet,expected_version:1,request_id:randomUUID(),field_patch:{content_markdown:"Stale body"},
+  }})
+  assert.equal(staleBody.isError,true)
+  assert.match(staleBody.content[0].text,/VERSION_CONFLICT/)
+  const fromMcp="Body edited by external MCP"
+  const committed=await call("patch_canvas_entity",{entity_id:sheet,expected_version:2,request_id:randomUUID(),field_patch:{content_markdown:fromMcp}})
+  assert.equal(committed.version,3)
+  assert.deepEqual(committed.payload,{...before.payload,version:3,content:{markdown:fromMcp}})
+  await visibleBody(fromMcp)
+  await viewer.page.reload()
+  await visibleBody(fromMcp)
+  const viewerRead=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+sheet)
+  assert.equal(viewerRead.status,200)
+  assert.deepEqual(viewerRead.body,await call("get_canvas_entity",{entity_id:sheet}))
+  assert.equal(viewerRead.body.version,3)
+  console.log("NATIVE_NOTE_BODY_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,collaboratorReload:true,replayed:true,staleDenied:true}))
   await call("patch_canvas_entity",{entity_id:id,expected_version:2,request_id:randomUUID(),field_patch:{label_markdown:"Renamed from MCP"}})
   await page.reload()
   const read = await api(page,"canvas/entity?board_id="+board+"&entity_id="+id)

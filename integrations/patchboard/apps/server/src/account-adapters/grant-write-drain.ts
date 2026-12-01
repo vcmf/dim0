@@ -160,6 +160,7 @@ function isCanvasLeaseIdentity(value:unknown):value is ReturnType<typeof canvasP
     typeof v.requestId==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(v.requestId) &&
     typeof v.expectedVersion==="number" && Number.isSafeInteger(v.expectedVersion) &&
     v.expectedVersion>=1 && v.expectedVersion<Number.MAX_SAFE_INTEGER &&
+    (v.field===undefined || v.field==="content.markdown") &&
     typeof v.fingerprint==="string" && /^[a-f0-9]{64}$/.test(v.fingerprint);
 }
 
@@ -234,7 +235,7 @@ export async function reconcileTerminatedCanvasWriteLease(
     event.requestId!==identity.requestId ||
     event.previousVersion!==identity.expectedVersion ||
     event.committedVersion!==identity.expectedVersion+1 ||
-    event.field!=="label.markdown")
+    event.field!==(identity.field??"label.markdown"))
     return {status:"RECEIPT_MISMATCH",settled:false};
   // The worker cannot submit another write (explicit terminated/fenced proof).
   // No SQL/Jazz atomicity is inferred; the authoritative Jazz event+receipt

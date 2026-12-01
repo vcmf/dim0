@@ -18,7 +18,7 @@ import {
   CanvasPermissionDenied, CanvasConflict, CanvasInvalid, type CanvasPayload,
 } from "./canvas-entity-service.ts";
 import { getSharedAppletState, saveSharedAppletState } from "./applet-state-service.ts";
-import { patchCanvasLabelMarkdown, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
+import { patchCanvasMarkdown, canvasFieldPatchSchema, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
 import {
   patchTypedRecord,readTypedRecord,
   TypedRecordPermissionDenied,TypedRecordGuardDenied,
@@ -608,9 +608,9 @@ export async function privateBoardRequest(
       const parsed=z.object({
         board_id:boardIdSchema,entity_id:entityIdSchema,
         expected_version:z.number().int().positive(),request_id:requestSchema,
-        field_patch:z.object({label_markdown:z.string().max(2000)}).strict()
-      }).strict().parse(await safeJson(request, 20_480));
-      return json(await patchCanvasLabelMarkdown(db,{
+        field_patch:canvasFieldPatchSchema
+      }).strict().parse(await safeJson(request, 128_000));
+      return json(await patchCanvasMarkdown(db,{
         boardId:parsed.board_id,actorId:accountId,id:parsed.entity_id,
         expectedVersion:parsed.expected_version,requestId:parsed.request_id,
         patch:parsed.field_patch

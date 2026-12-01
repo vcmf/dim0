@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {randomUUID} from "node:crypto";
+import {DatabaseSync} from "node:sqlite";
 import {mkdtemp,rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -9,12 +10,15 @@ import {app} from "@patchboard/jazz-schema";
 import privatePermissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import guestPermissions from "@patchboard/jazz-schema/jazz.permissions.json" with {type:"json"};
 import {
-  patchCanvasLabelMarkdown,CanvasPatchRequestConflict
+  patchCanvasLabelMarkdown,CanvasPatchRequestConflict,canvasPatchOperationIdentity
 } from "../src/canvas-versioned-patch.ts";
 import {
-  CanvasPermissionDenied,CanvasConflict
+  CanvasPermissionDenied,CanvasConflict,CanvasInvalid
 } from "../src/canvas-entity-service.ts";
 import {changeNativeBoardMemberRole} from "../src/account-adapters/board-member-role.ts";
+
+import {installGrantAdmissionLedger,admitVerifiedMcpGrant} from "../src/account-adapters/grant-admission.ts";
+import {beginProtectedMcpWriteLease,reconcileTerminatedCanvasWriteLease} from "../src/account-adapters/grant-write-drain.ts";
 
 process.env.JAZZ_APP_DIR=new URL("../../../packages/jazz-schema",import.meta.url).pathname;
 
@@ -180,4 +184,63 @@ test("ACC-051 canvas field patch v7→v8, idempotent, raced, member-checked, per
     await server.close();
     await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:250});
   }
+});
+
+
+test("note body patch preserves unrelated fields, CAS, receipt and restart",async()=>{
+  const root=await mkdtemp(join(tmpdir(),"sashai-note-body-"));
+  const open=()=>createJazz({app,permissions:privatePermissions,
+    store:sqlite({path:root}),authenticate:()=>null}).ready();
+  const boardId=randomUUID(),owner=randomUUID(),viewer=randomUUID(),id=randomUUID(),applet=randomUUID();
+  const payload={id,graphUid:boardId,type:"note",version:1,style:{type:"sheet"},
+    label:{markdown:"Original title"},content:{markdown:"Old body",metadata:"preserve"},
+    properties:{nodePosition:{position:{x:7,y:8}}}};
+  let server=await open();
+  const command={boardId,actorId:owner,id,expectedVersion:1,requestId:"body-stable",patch:{content_markdown:"**New body**"}};
+  const sql=new DatabaseSync(":memory:");
+  try {
+    await server.db.insert(app.boards,{title:"Body patch",ownerId:owner},{id:boardId}).wait({tier:"global"});
+    await server.db.insert(app.boardMembers,{boardId,userId:viewer,role:"viewer"}).wait({tier:"global"});
+    for(const entity of [payload,{...payload,id:applet,style:{type:"applet"}}]){
+      await server.db.insert(app.canvasEntities,{boardId,kind:"node",payload:entity,version:1,updatedBy:owner},{id:entity.id}).wait({tier:"global"});
+    }
+    sql.exec(`CREATE TABLE patchboard_oauth_grant(
+      id TEXT PRIMARY KEY,user_id TEXT NOT NULL,client_id TEXT NOT NULL,
+      board_id TEXT NOT NULL,created_at_ms INTEGER NOT NULL,revoked_at_ms INTEGER)`);
+    installGrantAdmissionLedger(sql);
+    const grant={id:randomUUID(),userId:owner,clientId:"note-body-fixture",boardId};
+    sql.prepare("INSERT INTO patchboard_oauth_grant(id,user_id,client_id,board_id,created_at_ms) VALUES(?,?,?,?,?)")
+      .run(grant.id,grant.userId,grant.clientId,grant.boardId,Date.now());
+    const admission=admitVerifiedMcpGrant(sql,grant,new Set(["board:read","board:write"]));
+    assert.ok(admission);
+    const identity=canvasPatchOperationIdentity(command);
+    const lease=beginProtectedMcpWriteLease(sql,admission,grant,{tool:"patch_canvas_entity",identity});
+    assert.ok(lease);
+    const first=await patchCanvasLabelMarkdown(server.db,command);
+    const {field,...legacyIdentity}=identity;
+    assert.equal(field,"content.markdown");
+    sql.prepare("UPDATE patchboard_mcp_write_lease SET operation_identity=? WHERE id=?")
+      .run(JSON.stringify(legacyIdentity),lease.id);
+    assert.deepEqual(await reconcileTerminatedCanvasWriteLease(sql,server.db,lease.id,{workerTerminated:true}),
+      {status:"RECEIPT_MISMATCH",settled:false});
+    sql.prepare("UPDATE patchboard_mcp_write_lease SET operation_identity=? WHERE id=?")
+      .run(JSON.stringify(identity),lease.id);
+    assert.deepEqual(await reconcileTerminatedCanvasWriteLease(sql,server.db,lease.id,{workerTerminated:true}),
+      {status:"PROVED_COMMITTED",settled:true});
+    assert.deepEqual(first.payload,{...payload,version:2,content:{...payload.content,markdown:"**New body**"}});
+    assert.equal(first.version,2);assert.equal(first.updatedBy,owner);
+    assert.equal((await server.db.one(app.canvasPatchEvents.where({id:first.eventId}))).field,"content.markdown");
+    assert.equal((await patchCanvasLabelMarkdown(server.db,command)).replayed,true);
+    await assert.rejects(()=>patchCanvasLabelMarkdown(server.db,{...command,patch:{label_markdown:"Other field"}}),CanvasPatchRequestConflict);
+    await assert.rejects(()=>patchCanvasLabelMarkdown(server.db,{...command,requestId:"stale"}),CanvasConflict);
+    await assert.rejects(()=>patchCanvasLabelMarkdown(server.db,{...command,requestId:"invalid",patch:{label_markdown:"title",content_markdown:"body"}}),CanvasInvalid);
+    await assert.rejects(()=>patchCanvasLabelMarkdown(server.db,{...command,id:applet,requestId:"source"}),CanvasInvalid);
+    await assert.rejects(()=>patchCanvasLabelMarkdown(server.db,{...command,actorId:viewer,requestId:"viewer",expectedVersion:2}),CanvasPermissionDenied);
+    await server.close();server=await open();
+    const stored=await server.db.one(app.canvasEntities.where({id}));
+    assert.deepEqual(stored.payload,first.payload);assert.equal(stored.version,2);
+    assert.equal((await server.db.all(app.canvasPatchReceipts.where({boardId}))).length,1);
+    assert.equal((await server.db.all(app.canvasPatchEvents.where({boardId}))).length,1);
+    assert.equal((await patchCanvasLabelMarkdown(server.db,command)).receiptId,first.receiptId);
+  }finally{sql.close();await server.close();await rm(root,{recursive:true,force:true,maxRetries:5,retryDelay:250});}
 });
