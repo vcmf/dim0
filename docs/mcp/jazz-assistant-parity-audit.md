@@ -1,0 +1,77 @@
+# SashAI native assistant and private MCP implementation audit
+
+Baseline `9e56d47d`. Reviewed issues #57, #59 and #60, the roadmap in PR #58 at `dcd01b26`, the sprint specification at that revision, and historical presentation commit `a6e3a378`. “Local” below means the existing browser agent on supported non-Jazz boards. “Native” means an authenticated Jazz board using the implementation in this branch. Capability equivalence covers the result, authorization, scope, revision, attribution and retry behavior.
+
+## Architecture and reuse
+
+CodeGraph caller traces on the baseline tree connect `useChatSubmit` to InputBar, FloatingIsland and pending-board prompts, `executeToolCall` to `runAgent`, and the latter to local submit, transform and local agent hooks. `mutatorFor` serves the legacy note tools. Separate traces for `createCanvasEntity` and `patchCanvasLabelMarkdown` converge from both private board routes and private MCP. Review the call sites in [the agent loop](../../webui/src/features/agent/engine/agent-loop.ts), [local tool assembly](../../webui/src/features/agent/local/use-local-submit-prompt.ts), [board tools](../../webui/src/features/agent/engine/tools.ts), [session routes](../../integrations/patchboard/apps/server/src/private-board-routes.ts), [MCP registration](../../integrations/patchboard/apps/server/src/private-mcp.ts) and [the new native binding](../../webui/src/features/agent/jazz/board-tools.ts).
+
+Keep two authentication adapters. Browser sessions resolve the Jazz account and board role. MCP handlers resolve an OAuth grant, board, scopes and actor, then acquire the existing write lease where required. Both call the same server operation. Keep actor, role and authorization out of model-supplied arguments. Wrap raw entity primitives in named server operations when a workflow needs hierarchy, layout, multi-record consistency, format validation or search. Return IDs, authoritative versions and typed failure information. Introduce each operation with both adapters and a paired fixture. A blanket transport proxy, a new agent server, and a broad migration of StoreMutator all increase the work needed for the first durable write.
+
+Reuse the historical floating frame, existing send control, BYOK streaming client, agent loop, canonical note factory, private session transport, OAuth server, entity services and Jazz SSE projection immediately. Existing search, layout and skill code should contribute pure algorithms or data. StoreMutator assumes an editable local scene, while the collaborative board spans multiple folders. The full legacy submit hook also owns transcript persistence, provider preferences and runtime service discovery. Selectively adapt those dependencies to the native identity before enabling more legacy paths. The current native composer deliberately starts with explicit ephemeral BYOK and session-only chat history.
+
+## Capability matrix
+
+All 15 unconditional and four conditional tools from the full local chat catalog are represented. MCP entries refer to the private board endpoint. “Raw” means a client can construct a generic payload and does not have the full validation, convenience or guarantees of the local operation.
+
+| Local tool | Native Jazz chat in first PR | External MCP on baseline | Remaining paired outcome |
+|---|---|---|---|
+| write_note | Rectangle title, markdown and position | create_canvas_entity (raw) | Supported type/source authoring, deterministic placement, validated payloads |
+| edit_note | Versioned rename with request ID | patch_canvas_entity (label), update_canvas_entity (full replacement) | Typed body, source and style edits preserving unrelated concurrent fields |
+| get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
+| link_notes | Pending | create_canvas_entity (raw link) | Validate both endpoints, board and layer; return connector ID |
+| arrange_notes | Pending | Individual raw updates | Share layout, preview bounds, handle concurrent moves and partial failure |
+| navigate | Current folder supplied by native UI | Caller can supply IDs | Resolve paths / deep links and maintain caller-specific scope |
+| create_folder | Pending | Raw folder payload | Typed create, ancestry validation and nested readback |
+| search_notes | Bounded listing only | list_canvas_entities, capped at 500 | Query across layers, snippets and stable pagination |
+| save_memory | Pending | None | Decide personal vs explicitly shared board memory; authorize creation |
+| update_memory | Pending | None | Same boundary, expected revision |
+| delete_memory | Pending | None | Same boundary, explicit target and deletion confirmation |
+| recall_memory | Pending | None | Same boundary, filtered retrieval with provenance |
+| learn_generate_diagram | Pending | No equivalent resource | Serve identical versioned guidance and validate generated connectors |
+| learn_generate_applet | Pending | Raw entity and separate state calls | Shared grammar, validator, example and state readback |
+| learn_generate_html_widget | Pending | No equivalent resource | Agree supported legacy types and publish compatibility guidance |
+| web_search (runtime) | Pending | None | Client-owned web research or an explicitly consented shared service |
+| fetch (runtime) | Pending | None | Decide client ownership and board-import contract; preserve confirmation |
+| code_interpreter (runtime) | Pending | None | Scoped execution and result contract; separate from persistent code-note execution (#54) |
+| doc_search (runtime) | Pending | None | Board-scoped indexed documents, citations, readiness and revoked-access handling |
+
+The separate local aliases create_note, update_note and list_boards are not additional registrations in the production local submit array. Local transform runs a subset (writeNote and linkNotes). The public example MCP server registers read_board and create_note separately. Its note collection and the private compatibility create_note handler must not be used as evidence of a Jazz canvas write.
+
+### Private MCP inventory in the opposite direction
+
+| Operation advertised to eligible grants | Native chat coverage in first PR | Boundary or dependency |
+|---|---|---|
+| list_boards, read_board | Board fixed by route; no matching board discovery/info tools | OAuth discovery is limited to the grant |
+| create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
+| list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list projects metadata |
+| create_canvas_entity | Rectangle subset | Other node and link types require typed authoring |
+| update_canvas_entity | Pending | Full replacement with expected version |
+| patch_canvas_entity | Label change | Expected version plus stable request ID |
+| delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
+| get_applet_state, update_applet_state | Pending | Versioned applet state is independent of canvas source |
+| read_typed_view | Pending | QA gate, read grant plus separate revocable view share |
+| patch_typed_record | Pending | QA gate, writable field policy and optimistic revision |
+| call-api-write | Pending | Only dataset.create.v1; feature enabled, current Owner, explicit table:create and board:write |
+
+Selection, viewport, presentation and open folder are local context. Serialize explicit targets for operations needing them. Manual canvas import/export, board sharing, account administration and provider settings are distinct surfaces; inclusion in either AI catalog requires a deliberate permission and product decision. Automatic provider-key sharing, personal transcript sharing and global camera changes have no role in board parity.
+
+## Delivery sequence and acceptance
+
+Indicative active engineering time for one developer, excluding review and provider/consent decisions. Split rows into smaller PRs per operation when the work exceeds two days. The browser test in the first PR compares actual model tool discovery with the OAuth tool list and drives the real session and MCP adapters using a scripted provider.
+
+| Order | Effort | Deliverable and independent acceptance |
+|---|---:|---|
+| 1. Native chat and shared entity slice (#59/#57) | 1–2 days | Native composer → browser agent → authorized Jazz create/read/rename → independent MCP get/patch → browser reload sees same ID, writer and version. Local proof covers this path. |
+| 2. Note bodies and ordinary authoring (#57) | 0.5–1 day per operation | Typed title/body, explicit ID, readback by both clients. Stale edit rejected, retry produces one mutation, viewer only discovers reads. |
+| 3. Hierarchy and search (#50/#51) | 1–2 days each | Shared parent validation, scoped paths and paginated all-layer hits. Use nested folders and more than 500 entities; reject foreign board, invalid parent and cycles. |
+| 4. Links, bounded layout and artifact guidance (#52/#53) | 1–2 days each | Validated endpoints, supported types, shared guidance and schema. Verify connected diagram, applet source and state from both clients, concurrent human edit survives. |
+| 5. Finish native assistant (#59) | 1–2 days each for provider and history | Bridge managed models/entitlements and native account preferences; live provider turn. Persist scoped conversation and tool receipts; reload and continue, switch account, downgrade role and revoke access during a turn. Include selection, folder and attachment context. |
+| 6. Data, documents and runtime services (#57/#54) | 1–3 days per approved capability | Bridge existing catalog, typed-view, record and applet commands under the same policy. Search returns verifiable document citations. Personal memory, web and execution each require a scope decision and cross-client result or documented owner-approved exclusion. |
+| 7. External activity (#60) | 1–2 days for single-instance pilot, additional time for distributed delivery | Opt-in per viewer. Two clients, overlapping calls, cancel, expiry, failure and reconnect. Read-only viewers see only permitted board activity; manual editing and other users' cameras stay usable. |
+
+Treat activity as observation. A connected client may be idle. Emit events around admitted operations after board and scope checks, including reads when advertised. withWriteLease alone sees only writes. Publish opaque operation ID, board scope, safe client label, lifecycle and expiry; never publish prompts, arguments, credentials or model reasoning. A missed terminal event expires to unknown. Multiple instances need shared ephemeral delivery or an explicitly single-instance pilot. Disabling the local composer in observation mode is a reversible viewer preference, independent of OAuth and board permissions.
+
+## Preventing drift
+
+For each new board capability, update both inventories, declare scope and read/write/consent policy, and add an independent reverse-direction readback. CI must check actual discovered tools against an explicit mapping and run the paired browser journey. Expand fixtures to cover model schemas, read-only discovery, conflicts, revocation, retries and final stored state. Treat new unmatched operations as issue #57 gaps until a paired test passes or a scoped exception has an owner and rationale. Keep reports of unit success, real provider inference and real Jazz/MCP persistence separate.

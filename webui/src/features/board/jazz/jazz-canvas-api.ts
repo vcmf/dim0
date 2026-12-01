@@ -145,3 +145,19 @@ export function splitJazzCanvasEntities(snapshot: JazzCanvasSnapshot): {
   }
   return { notes, links }
 }
+
+
+/** Read the same committed record as the external get_canvas_entity tool. */
+export function getJazzCanvasEntity(boardId: string, id: string): Promise<JazzCanvasRecord | null> {
+  const query = new URLSearchParams({ board_id: boardId, entity_id: id })
+  return jsonRequest("get", "/entity?" + query)
+}
+
+
+/** Rename with the same version check and durable request receipt used by MCP. */
+export function patchJazzCanvasLabel(boardId: string, id: string, version: number, requestId: string, title: string) {
+  return jsonRequest("rename", "/patch", { method: "POST", data: {
+    board_id: boardId, entity_id: id, expected_version: version,
+    request_id: requestId, field_patch: { label_markdown: title },
+  } })
+}

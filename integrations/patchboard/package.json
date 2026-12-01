@@ -32,6 +32,7 @@
     "test:native:stopped-store-restore": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --restore",
     "test:native:sashai-presentation": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --presentation",
     "test:native:row-editing": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --row-editing",
+    "test:native:assistant-parity": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --assistant",
     "test:native:passive-note": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --passive-note",
     "test:native:sashai-narrow-chrome": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --narrow-chrome",
     "test:native:persistent-mcp-table-create": "pnpm --filter @patchboard/web exec node test/native-persistent-text-catalog-proof.mjs --persistent-mcp",

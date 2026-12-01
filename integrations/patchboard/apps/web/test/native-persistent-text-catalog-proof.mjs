@@ -19,6 +19,7 @@ import {createJazz,sqlite} from "jazz-tools/backend";
 import {app} from "@patchboard/jazz-schema";
 import permissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import {chromium,expect} from "@playwright/test";
+import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
 import {createBrowserDiagnostics,safeRequestPath} from "./helpers/browser-diagnostics.mjs";
 
@@ -27,7 +28,8 @@ const presentation=process.argv.includes("--presentation");
 const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
 const rowEditing=process.argv.includes("--row-editing");
-const helium=(passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
+const assistant=process.argv.includes("--assistant");
+const helium=(assistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
 const persistentMcp=process.argv.includes("--persistent-mcp");
 const filteredSharing=process.argv.includes("--filtered-sharing");
 const patchboard=resolve(fileURLToPath(new URL("../../../",import.meta.url)));
@@ -1178,7 +1180,7 @@ let stage="startup";
 try{
   await execute("pnpm",["auth:migrate:private"],patchboard);
   await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
-  const owner=await account("Owner"),other=narrowChrome?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
+  const owner=await account("Owner"),other=(assistant||narrowChrome)?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
   stage="create native board; default off";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
@@ -1194,9 +1196,11 @@ try{
   assert.equal((await api(op,"records/views?board_id="+board)).status,404);
   await expect(op.getByRole("button",{name:"Open board Data"})).toHaveCount(0);
   }
-  if(!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
+  if(!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
-  if(rowEditing){
+  if(assistant){
+    await nativeAssistantProof({board,owner,origin,authorize,connect,success,api});
+  }else if(rowEditing){
     await runNativeRowEditing(board,owner,other,await account("Viewer"));
   }else if(passiveNote){
     stage="three-client passive note";

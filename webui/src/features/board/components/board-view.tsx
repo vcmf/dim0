@@ -3,6 +3,7 @@ import { useNavigate, useSearch } from "@tanstack/react-router"
 import { seedTranscriptsFromServer } from "@/features/agent/local/seed-transcripts"
 import { useLocalMessagesStore } from "@/features/agent/store/local-messages-store"
 import { ToolConfirmDialog } from "@/features/agent/components/chat/tool-confirm-dialog"
+import { JazzBoardAssistant } from "@/features/agent/jazz/jazz-board-assistant"
 import { HarnessCanvas } from "../harness/canvas"
 import { useBrowserAgentActive } from "../harness/canvas/use-sync-engine"
 import { useBoardAppStore } from "../harness/store/board-app-store"
@@ -19,6 +20,7 @@ import { CopilotSheet } from "./flow/copilot-sheet"
 export const BoardView: React.FC = () => {
   const navigate = useNavigate()
   const boardId = useBoardAppStore((s) => s.boardId)
+  const boardRole = useBoardAppStore((s) => s.boardRole)
   const chatSheetOpen = useBoardAppStore((s) => s.chatSheetOpen)
   const setChatSheetOpen = useBoardAppStore((s) => s.setChatSheetOpen)
   const presentationMode = useBoardAppStore((s) => s.presentationMode)
@@ -63,6 +65,7 @@ export const BoardView: React.FC = () => {
     <div className="absolute inset-0 h-full w-full overflow-hidden">
       <div className="relative h-full w-full bg-background">
         <HarnessCanvas />
+        {jazzMode && boardRole && !presentationMode && boardId && <JazzBoardAssistant key={boardId} boardId={boardId} />}
         {!jazzMode && !chatSheetOpen && !presentationMode && boardId && (
           <FloatingAssistant
             boardId={boardId}
