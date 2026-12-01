@@ -3,7 +3,7 @@ import { jazzBoardTools } from "./board-tools"
 
 
 describe("native assistant role-scoped discovery", () => {
-  const reads = ["get_applet_state", "get_canvas_entity", "list_canvas_entities", "navigate", "search_notes"]
+  const reads = ["get_applet_state", "get_canvas_entity", "learn_generate_applet", "learn_generate_diagram", "list_canvas_entities", "navigate", "search_notes"]
 
   it("only offers committed board reads to a viewer", () => {
     const tools = jazzBoardTools("board", null, false, () => {})
@@ -24,6 +24,8 @@ describe("native assistant role-scoped discovery", () => {
     expect(tool?.parameters.safeParse({ ...base, markdown: "New body" }).success).toBe(true)
     expect(tool?.parameters.safeParse({ ...base, title: "New title" }).success).toBe(true)
     expect(tool?.parameters.safeParse({ ...base, title: "New title", markdown: "New body" }).success).toBe(false)
+    expect(tool?.parameters.safeParse({...base, applet_source:"<Widget />"}).success).toBe(true)
+    expect(tool?.parameters.safeParse({...base, applet_source:"<Widget />", markdown:"Body"}).success).toBe(false)
     expect(tool?.parameters.safeParse(base).success).toBe(false)
     expect(tool?.parameters.safeParse({ ...base, markdown: "x".repeat(16001) }).success).toBe(false)
   })
