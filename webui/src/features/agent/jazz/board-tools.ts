@@ -1,7 +1,7 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -15,6 +15,16 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
   let workingFolder = rootId
   const reads = [
+    defineTool({
+      name:"learn_generate_diagram",
+      description:"Load guidance before composing a mindmap, taxonomy, schema or flowchart with linked notes and layout.",
+      parameters:z.object({}).strict(),
+      keepFullResult:true,
+      run:async()=>{
+        checkScope()
+        return learnJazzDiagram(boardId)
+      },
+    }),
     defineTool({
       name: "navigate",
       description: "Inspect root, a folder UUID, or up. Sets your working folder for subsequent writes during this turn without moving the user's view.",

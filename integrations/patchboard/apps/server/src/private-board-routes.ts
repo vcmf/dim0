@@ -1,3 +1,4 @@
+import { learnCanvasDiagram } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput } from "./canvas-layout.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
@@ -431,6 +432,10 @@ export async function privateBoardRequest(
       const boardId = boardIdSchema.parse(url.searchParams.get("board_id"));
       const role = await canvasBoardRole(db, boardId, accountId);
       return json({ board_id: boardId, role, entities: await listCanvasEntities(db, boardId, accountId) });
+    }
+    if (pathname === "/patchboard-private/api/canvas/learn-diagram" && request.method === "GET") {
+      const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
+      return json(await learnCanvasDiagram(db,boardId,accountId));
     }
     if (pathname === "/patchboard-private/api/canvas/navigate" && request.method === "POST") {
       const { board_id, ...input } = navigateFolderInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 4096));

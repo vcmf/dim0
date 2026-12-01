@@ -234,3 +234,8 @@ export function arrangeJazzNotes(boardId: string, input: {
 }) {
   return jsonRequest("arrange notes", "/arrange", { method: "POST", data: { board_id: boardId, ...input } })
 }
+
+/** Load versioned diagram guidance from the same authorized board service as MCP. */
+export function learnJazzDiagram(boardId:string):Promise<{version:number;guidance:string}> {
+  return jsonRequest("learn diagram", "/learn-diagram?board_id="+encodeURIComponent(boardId))
+}

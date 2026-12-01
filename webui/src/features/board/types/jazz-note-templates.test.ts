@@ -21,6 +21,10 @@ describe("Jazz typed note creation defaults", () => {
     const serialized = JSON.stringify(templates, null, 2) + "\n"
     if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(target, serialized)
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(JSON.parse(serialized))
+    const guidanceFile=resolve(process.cwd(),"../integrations/patchboard/packages/jazz-schema/canvas-authoring-guides.json")
+    const guidance={diagram:readFileSync(resolve(process.cwd(),"src/features/agent/prompts/skills/diagram.md"),"utf8")}
+    if(process.env.UPDATE_JAZZ_NOTE_TEMPLATES==="1")writeFileSync(guidanceFile,JSON.stringify(guidance,null,2)+"\n")
+    expect(JSON.parse(readFileSync(guidanceFile,"utf8"))).toEqual(guidance)
     const limits = JSON.stringify({ maxDepth: MAX_BOARD_DEPTH, maxFoldersPerLayer: NODE_LIMITS.folder }, null, 2) + "\n"
     const policy = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-schema/canvas-folder-limits.json")
     if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(policy, limits)

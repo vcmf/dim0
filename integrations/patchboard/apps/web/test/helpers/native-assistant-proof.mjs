@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
@@ -379,15 +379,39 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(groupRead.status,200)
   assert.deepEqual(groupRead.body,ungrouped)
   console.log("NATIVE_GROUP_PARITY_PASS",JSON.stringify({nativeVersion:2,mcpVersion:3,viewerReload:true,replayed:true,staleDenied:true}))
-  const layoutNodes=[]
-  for(const [title,note_type] of [["Layout A","sheet"],["Layout B","rectangle"],["Layout C","ellipse"]]){
-    const entity_id=randomUUID()
-    await call("write_note",{id:entity_id,title,note_type,markdown:title,x:900,y:900,parent_id:null})
-    layoutNodes.push(await call("get_canvas_entity",{entity_id}))
-  }
-  const layoutLinkId=randomUUID()
-  await call("link_notes",{id:layoutLinkId,source_id:layoutNodes[0].id,target_id:layoutNodes[1].id})
-  const layoutLink=await call("get_canvas_entity",{entity_id:layoutLinkId})
+  const diagramNodes=[["Start","ellipse"],["Check","diamond"],["Complete","rectangle"]].map(([title,note_type])=>({id:randomUUID(),title,note_type,markdown:title,x:900,y:900,parent_id:null}))
+  const diagramLinks=[{id:randomUUID(),source_id:diagramNodes[0].id,target_id:diagramNodes[1].id},{id:randomUUID(),source_id:diagramNodes[1].id,target_id:diagramNodes[2].id,label:"yes"}]
+  const diagramSteps=[["learn_generate_diagram",{}],...diagramNodes.map(node=>["write_note",node]),...diagramLinks.map(link=>["link_notes",link])]
+  let diagramTurn=0
+  const layoutNodes=[],layoutLinks=[]
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    assert.deepEqual(model.tools.map(t=>t.function.name).sort(),Object.keys(peers).sort())
+    if(diagramTurn===1){
+      const guide=JSON.parse(model.messages.at(-1).content)
+      assert.deepEqual(guide,await call("learn_generate_diagram",{}))
+      assert.match(guide.guidance,/arrange_notes/)
+      assert.match(guide.guidance,/Keep each node tight/)
+    }else if(diagramTurn>1){
+      const [name,args]=diagramSteps[diagramTurn-1]
+      const record=JSON.parse(model.messages.at(-1).content)
+      assert.equal(record.id,args.id)
+      assert.equal(record.version,1)
+      assert.deepEqual(record,await call("get_canvas_entity",{entity_id:args.id}))
+      if(name==="write_note"){assert.equal(record.payload.style.type,args.note_type);layoutNodes.push(record)}
+      else{assert.equal(record.payload.source,args.source_id);assert.equal(record.payload.target,args.target_id);layoutLinks.push(record)}
+    }
+    const step=diagramSteps[diagramTurn++]
+    const delta=step?{tool_calls:[{index:0,id:"diagram-"+diagramTurn,type:"function",function:{name:step[0],arguments:JSON.stringify(step[1])}}]}:{content:"Diagram parity complete."}
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.getByLabel("Ask this board").fill("Create a small flowchart with a decision")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Diagram parity complete.",{timeout:30000})
+  assert.equal(diagramTurn,7)
+  const layoutLink=layoutLinks[0],layoutLinkId=layoutLink.id
+  console.log("NATIVE_DIAGRAM_PARITY_PASS",JSON.stringify({guidanceMatches:true,nodes:layoutNodes.length,links:layoutLinks.length,exactReadback:true}))
   const layoutInput={entities:layoutNodes.map(e=>({entity_id:e.id,expected_version:e.version})),direction:"LR",request_id:randomUUID()}
   const layoutPreview=await call("arrange_notes",{...layoutInput,preview:true})
   assert.equal(layoutPreview.preview,true)
@@ -419,6 +443,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
       await call("arrange_notes",{entities:receipt.entities.map(e=>({entity_id:e.id,expected_version:e.version})),direction:"TB",request_id:randomUUID()})
       layoutReverse=await call("get_canvas_entity",{entity_id:layoutNodes[0].id})
       assert.deepEqual(await call("get_canvas_entity",{entity_id:layoutLinkId}),layoutLink)
+      for(const link of layoutLinks)assert.deepEqual(await call("get_canvas_entity",{entity_id:link.id}),link)
       delta={tool_calls:[{index:0,id:"layout-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:layoutNodes[0].id})}}]}
     }else{
       assert.deepEqual(JSON.parse(model.messages.at(-1).content),layoutReverse)

@@ -29,7 +29,7 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 | update_memory | Pending | None | Same boundary, expected revision |
 | delete_memory | Pending | None | Same boundary, explicit target and deletion confirmation |
 | recall_memory | Pending | None | Same boundary, filtered retrieval with provenance |
-| learn_generate_diagram | Pending | No equivalent resource | Serve identical versioned guidance and validate generated connectors |
+| learn_generate_diagram | Shared versioned native guidance | learn_generate_diagram (shared) | Existing shapes, link validators and layout compose linked diagrams |
 | learn_generate_applet | Pending | Raw entity and separate state calls | Shared grammar, validator, example and state readback |
 | learn_generate_html_widget | Pending | No equivalent resource | Agree supported legacy types and publish compatibility guidance |
 | web_search (runtime) | Pending | None | Client-owned web research or an explicitly consented shared service |
@@ -51,6 +51,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
 | update_canvas_entity | Typed semantic mutations only | Raw replacement remains MCP-only; parent changes require move; folder identity and link integrity guarded |
 | patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
+| learn_generate_diagram | Shared versioned diagram guidance | Same canonical guide with Jazz-specific IDs and versions |
 | link_notes | Shared typed connection | Same-board/layer endpoint checks |
 | group_canvas_entities | Shared versioned group/ungroup | Same-layer selection, receipt replay |
 | arrange_notes | Shared versioned layout/preview | Shared Dagre and mind-map math, bounded selection, receipt replay |
@@ -128,3 +129,7 @@ Generic replacement cannot alter a parent or convert a folder to/from another no
 ### Eleventh increment: bounded shared layout (#52/#57)
 
 `arrange_notes` takes 2–60 explicit node IDs and versions in one folder, a direction (auto, LR, RL, TB or BT), and a stable request ID. Preview computes positions/bounds without mutation. Commit recomputes under the existing serializable batch, verifies all versions, changes only positions and versions of moved nodes, and atomically records the receipt. Replay recovers the original committed result; stale versions fail. The native local Dagre/mind-map geometry code was extracted into a pure shared module, preserving automatic bidirectional tree layout and cluster centering. Both clients use the same Jazz command. The service uses committed sizes/rotation and a conservative 68px caption reserve for captioned note types; it does not measure live DOM, move unselected obstacles, or mutate camera/selection. Layout may need another pass after content grows. Existing 500-entity snapshot limit applies.
+
+### Twelfth increment: diagram authoring guidance (#52/#53/#57)
+
+Both interfaces expose the original native diagram guide with a Jazz argument adapter. The deployable JSON guide is drift-checked against the existing Markdown source. Diagrams are ordinary committed note and link entities, not a second diagram format: use typed write_note, link_notes and arrange_notes. The paired rehearsal creates an ellipse/decision/rectangle flow with native chat, matches its exact node and connector records in MCP, then exercises preview and layout in both directions. No new diagram renderer or execution engine.
