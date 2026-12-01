@@ -9,13 +9,13 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   assert.ok(!(await old.listTools()).tools.some(t=>t.name==="call-api-write"));
   const client=await connect(await authorize(owner,board,"board:read board:write table:create","Typed assistant QA"));
   const names=(await client.listTools()).tools.map(t=>t.name);
-  for(const name of ["call-api-write","patch_typed_record","read_typed_view"])assert.ok(names.includes(name),name);
+  for(const name of ["add_text_row","call-api-write","patch_typed_record","read_typed_view"])assert.ok(names.includes(name),name);
   await page.goto(origin+"/boards/"+board);
   const capabilities=await api(page,"records/assistant-capabilities?board_id="+board);
-  assert.deepEqual(capabilities,{status:200,body:{tableCreate:true,patchMode:"qa",sharedView:true,profile:"qa-typed"}});
+  assert.deepEqual(capabilities,{status:200,body:{tableCreate:true,rowCreate:true,patchMode:"qa",sharedView:true,profile:"qa-typed"}});
   const create={request_id:randomUUID(),name:"Assistant catalog",primary_field_name:"Title",default_view_name:"All rows"};
   const requestId=randomUUID();
-  let created,row,share,edit,link;
+  let created,row,share,edit,link,add;
   const call=(name,args)=>client.callTool({name,arguments:args}).then(success);
   let turn=0;
   let secret;
@@ -24,7 +24,7 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   await page.route("https://api.openai.com/v1/chat/completions",async route=>{
     const model=route.request().postDataJSON();
     const tools=model.tools.map(t=>t.function.name);
-    for(const name of ["create_table","patch_typed_record","read_typed_view"])assert.ok(tools.includes(name));
+    for(const name of ["add_text_row","create_table","patch_typed_record","read_typed_view"])assert.ok(tools.includes(name));
     assert.ok(!JSON.stringify(model.tools).includes("share_token"));
     if(secret)assert.ok(!JSON.stringify(model).includes(secret),"view credential must not reach model");
     let delta;
@@ -40,16 +40,24 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
       created=JSON.parse(model.messages.at(-1).content);
       assert.equal(created.operation,"dataset.create.v1");
       assert.deepEqual(await call("call-api-write",{operation:"dataset.create.v1",input:{board_id:board,...create}}),{...created,replayed:true});
-      const add=await api(page,"records/rows/create",{board_id:board,dataset_id:created.datasetId,request_id:randomUUID(),schema_version:created.schemaVersion,field_id:created.fieldId,value:"Initial row"});
-      assert.equal(add.status,201);row=add.body;
+      add={dataset_id:created.datasetId,request_id:randomUUID(),schema_version:created.schemaVersion,field_id:created.fieldId,value:"Initial row"};
+      delta=tool("add_text_row",add);
+    }else if(turn===4){
+      row=JSON.parse(model.messages.at(-1).content);
+      assert.equal(row.version,1);assert.equal(row.replayed,false);
+      assert.deepEqual(await call("add_text_row",{board_id:board,...add}),{...row,replayed:true});
+      const conflict=await client.callTool({name:"add_text_row",arguments:{board_id:board,...add,value:"Changed request"}});
+      assert.equal(conflict.isError,true);assert.match(conflict.content[0].text,/REQUEST_ID_CONFLICT/);
       const shared=await api(page,"records/views/share",{board_id:board,dataset_id:created.datasetId,view_id:created.defaultViewId});
       assert.equal(shared.status,201);share=shared.body;secret=share.shareToken;
+      const initialView=await call("read_typed_view",{board_id:board,dataset_id:created.datasetId,view_id:created.defaultViewId,page_size:20,share_token:secret});
+      assert.deepEqual(initialView.rows,[{id:row.recordId,version:1,cells:{[created.fieldId]:"Initial row"}}]);
       edit={dataset_id:created.datasetId,record_id:row.recordId,schema_version:created.schemaVersion,expected_version:row.version,request_id:requestId,set:{[created.fieldId]:"Edited in chat"}};
       delta={content:"Table created."};
-    }else if(turn===4){
+    }else if(turn===5){
       assert.ok(model.messages.at(-1).content.includes(created.defaultViewId));
       delta=tool("patch_typed_record",edit);
-    }else if(turn===5){
+    }else if(turn===6){
       const patched=JSON.parse(model.messages.at(-1).content);
       assert.equal(patched.recordId,row.recordId);assert.equal(patched.version,2);assert.equal(patched.cells[created.fieldId],"Edited in chat");
       assert.deepEqual(await call("patch_typed_record",{board_id:board,...edit}),{...patched,replayed:true});
@@ -59,7 +67,7 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
       const reverse=await call("patch_typed_record",{board_id:board,...edit,expected_version:2,request_id:randomUUID(),set:{[created.fieldId]:"Edited through MCP"}});
       assert.equal(reverse.version,3);
       delta=tool("read_typed_view",{dataset_id:created.datasetId,view_id:created.defaultViewId,page_size:20});
-    }else if(turn===6){
+    }else if(turn===7){
       const native=JSON.parse(model.messages.at(-1).content);
       const external=await call("read_typed_view",{board_id:board,dataset_id:created.datasetId,view_id:created.defaultViewId,page_size:20,share_token:secret});
       assert.deepEqual(native,external);
@@ -84,13 +92,13 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   await expect(page.getByRole("alertdialog")).toContainText("Assistant catalog");
   await page.getByRole("button",{name:"Allow once",exact:true}).click();
   await expect(page.getByRole("log")).toContainText("Table created.");
-  assert.equal(turn,4);
+  assert.equal(turn,5);
   link=origin+"/shared-view/"+board+"/"+created.datasetId+"/"+created.defaultViewId+"#share="+secret;
   await page.getByRole("button",{name:"Model settings",exact:true}).click();
   await page.getByLabel("Shared view link (not sent to model)").fill(link);
   await submit("Edit the row and read the authorized view");
   await expect(page.getByRole("log")).toContainText("Typed data parity complete.");
-  assert.equal(turn,7);
+  assert.equal(turn,8);
   // Inspect the persisted local transcript without logging it or the credential.
   const storedSecret=await page.evaluate(async token=>{
     const names=await indexedDB.databases();
@@ -113,5 +121,5 @@ export async function nativeTypedDataProof({board,owner,origin,authorize,connect
   const persisted=await api(page,"records/record?"+new URLSearchParams({board_id:board,dataset_id:created.datasetId,record_id:row.recordId}));
   assert.equal(persisted.status,200);assert.equal(persisted.body.version,3);
   assert.equal(persisted.body.cells[created.fieldId],"Edited through MCP");
-  console.log("NATIVE_TYPED_DATA_PARITY_PASS",JSON.stringify({profile:"disposable QA typed loopback",tableApproval:true,oldGrantDenied:true,tableReplay:true,recordVersion:3,viewExact:true,credentialAbsentFromModelAndStorage:true,reload:true}));
+  console.log("NATIVE_TYPED_DATA_PARITY_PASS",JSON.stringify({profile:"disposable QA typed loopback",tableApproval:true,oldGrantDenied:true,tableReplay:true,rowCreateReplay:true,singleRowVersion1:true,recordVersion:3,viewExact:true,credentialAbsentFromModelAndStorage:true,reload:true}));
 }

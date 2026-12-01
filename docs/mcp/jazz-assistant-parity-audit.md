@@ -64,6 +64,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | read_typed_view | Shared authorized view query; QA parity verified | QA gate, read grant plus separate revocable view share |
 | patch_typed_record | Shared QA record patch; native persistent primary-text adapter | QA gate, writable field policy and optimistic revision |
 | call-api-write | Native create_table; exact shared dataset.create.v1 result | Only dataset.create.v1; feature enabled, current Owner, explicit table:create and board:write |
+| add_text_row | Shared primary-text row creation in disposable QA | Current Owner, active single-text dataset, current schema revision, board:write, stable receipt |
 
 Selection, viewport, presentation and open folder are local context. Serialize explicit targets for operations needing them. Manual canvas import/export, board sharing, account administration and provider settings are distinct surfaces; inclusion in either AI catalog requires a deliberate permission and product decision. Automatic provider-key sharing, personal transcript sharing and global camera changes have no role in board parity.
 
@@ -215,3 +216,32 @@ Keep #57 open for the legacy decision, outstanding raw artifact/anchor contracts
 production typed-data entitlement (including the existing row-creation route,
 which is not yet a paired tool), and live provider acceptance. Personal memory,
 web access and code execution remain decision-dependent; #60 remains deferred.
+
+### Paired row creation (QA profile)
+
+The existing addTextRow service now serves both native assistant add_text_row
+and external add_text_row. The existing disposable loopback typed QA gate is
+required for both AI registrations; the persistent browser Data row-create
+route remains unchanged. Current Owner, active dataset, exact schema version,
+primary single text field and row limit are enforced by the same transaction.
+The MCP adapter reserves the durable protected write lease and checks live
+admission before submission/replay. It records only the operation identity
+and fingerprint, not the value. Unknown commit outcomes retain the lease;
+the identical request ID replays the stable original row receipt. No new
+production OAuth entitlement is introduced.
+
+Installed Helium NATIVE_TYPED_DATA_PARITY_PASS: native consented table create,
+native add_text_row at v1, same MCP request returns identical IDs/receipt
+with replayed=true, changed value on the same request is rejected, authorized
+saved view contains exactly one v1 row with the original field/value, native
+patch v2 and MCP patch v3, exact shared view and reload. The focused catalog
+regression checks admission denial before insert. The default profile is
+unchanged (19 paired tools on the preceding formatting increment); disposable
+QA has four additional paired typed-data capabilities.
+
+Production decision: retain explicit Owner + table:create for table creation.
+Before exposing production add_text_row or patch/read typed tools, approve a
+versioned data entitlement (scoped to the board and permitted datasets/views),
+including Owner-only row insertion, current editor field policy and a separate
+revocable view credential. Existing board:write grants do not silently acquire
+production data writes; QA flag must not be used as a production switch.

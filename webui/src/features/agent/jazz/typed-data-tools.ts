@@ -2,16 +2,17 @@ import { z } from "zod"
 import { userDeclined } from "../engine/tool-result"
 import { defineTool, type Tool } from "../engine/types"
 import { request, readRecipient, ViewError, nativeCatalogReadOnly, type Recipient } from "@/features/board/data/saved-view-api"
-import { createTable, patchRow } from "@/features/board/data/catalog-api"
+import { addRow, createTable, patchRow } from "@/features/board/data/catalog-api"
 
 const capabilitySchema = z.object({
   tableCreate: z.boolean(),
+  rowCreate: z.boolean(),
   patchMode: z.enum(["none", "qa", "primary"]),
   sharedView: z.boolean(),
   profile: z.enum(["disabled", "qa-typed", "persistent-text"]),
 })
 export type TypedDataCapabilities = z.infer<typeof capabilitySchema>
-export const disabledTypedData: TypedDataCapabilities = { tableCreate: false, patchMode: "none", sharedView: false, profile: "disabled" }
+export const disabledTypedData: TypedDataCapabilities = { tableCreate: false, rowCreate: false, patchMode: "none", sharedView: false, profile: "disabled" }
 const uuid = z.string().uuid()
 const revision = z.number().int().positive()
 const requestId = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/)
@@ -24,7 +25,7 @@ const viewInput = z.object({
 
 export async function discoverTypedData(boardId: string): Promise<TypedDataCapabilities> {
   const result = capabilitySchema.parse(await request("assistant-capabilities?" + new URLSearchParams({ board_id: boardId }).toString(), AbortSignal.timeout(10000)))
-  return nativeCatalogReadOnly ? { ...result, tableCreate: false, patchMode: "none" } : result
+  return nativeCatalogReadOnly ? { ...result, tableCreate: false, rowCreate: false, patchMode: "none" } : result
 }
 
 /** Credentials are supplied by a dedicated UI, never by tool arguments or LLM history. */
@@ -75,6 +76,15 @@ export function jazzTypedDataTools(boardId: string, capabilities: TypedDataCapab
       if (!ctx.confirmTool || await ctx.confirmTool({ name: "create_table", args: input }) === "deny") return userDeclined("create_table")
       checkScope()
       return typedResult(async () => ({ operation: "dataset.create.v1", ...await createTable({ board_id: boardId, ...input }, AbortSignal.timeout(20000)) }))
+    },
+  }))
+  if (capabilities.rowCreate && capabilities.profile === "qa-typed") tools.push(defineTool({
+    name: "add_text_row",
+    description: "Add a row to an existing single-primary-text table as Owner. Supply dataset_id, field_id, schema_version, value and stable request_id; identical retries return the same record ID.",
+    parameters: z.object({ dataset_id: uuid, field_id: uuid, schema_version: revision, request_id: requestId, value: z.string().max(2000) }).strict(),
+    run: async input => {
+      checkScope()
+      return typedResult(() => addRow({ board_id: boardId, ...input }, AbortSignal.timeout(20000)))
     },
   }))
   if (capabilities.patchMode !== "none") tools.push(defineTool({
