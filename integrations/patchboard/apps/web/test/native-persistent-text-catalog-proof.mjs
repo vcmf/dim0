@@ -7,6 +7,8 @@ import {StreamableHTTPClientTransport,StreamableHTTPError} from "@modelcontextpr
 import {readFile} from "node:fs/promises";
 import {execFileSync} from "node:child_process";
 import {createServer as createHttpsServer} from "node:https";
+import {createServer as createHttpServer} from "node:http";
+import {nativeTypedDataProof} from "./helpers/native-typed-data-proof.mjs";
 import {request as httpRequest} from "node:http";
 import {getCACertificates,setDefaultCACertificates} from "node:tls";
 import {spawn} from "node:child_process";
@@ -29,12 +31,13 @@ const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
 const rowEditing=process.argv.includes("--row-editing");
 const assistant=process.argv.includes("--assistant");
-const helium=(assistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
+const typedAssistant=process.argv.includes("--assistant-typed-qa");
+const helium=(assistant||typedAssistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
 const persistentMcp=process.argv.includes("--persistent-mcp");
 const filteredSharing=process.argv.includes("--filtered-sharing");
 const patchboard=resolve(fileURLToPath(new URL("../../../",import.meta.url)));
 const webui=resolve(patchboard,"../../webui");
-const root=await mkdtemp(join(homedir(),".dim0-persistent-catalog-rehearsal-"));
+const root=await mkdtemp(typedAssistant?join(tmpdir(),"patchboard-private-ci-"):join(homedir(),".dim0-persistent-catalog-rehearsal-"));
 let storeRoot=root;
 if(restoreRehearsal){storeRoot=join(root,"original");await mkdir(storeRoot,{mode:0o700});}
 const evidence=process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE ? resolve(process.env.DIM0_PERSISTENT_CATALOG_EVIDENCE) : await mkdtemp(join(tmpdir(),"dim0-persistent-catalog-evidence-"));
@@ -46,18 +49,18 @@ const freePort=()=>new Promise((yes,no)=>{
 });
 const uiPort=await freePort();let backendPort=await freePort();while(uiPort===backendPort)backendPort=await freePort();
 let tlsPort=await freePort();while([uiPort,backendPort].includes(tlsPort))tlsPort=await freePort();
-const hostname="dim0-persistent.localhost",origin="https://"+hostname+":"+tlsPort;
+const hostname=typedAssistant?"localhost":"dim0-persistent.localhost",origin=(typedAssistant?"http://":"https://")+hostname+":"+tlsPort;
 const host=new URL(origin).host,cert=join(root,"fixture-cert.pem"),key=join(root,"fixture-key.pem");
 execFileSync("openssl",["req","-x509","-newkey","rsa:2048","-nodes","-days","1","-subj","/CN="+hostname,
   "-addext","subjectAltName=DNS:"+hostname,"-keyout",key,"-out",cert],{stdio:"ignore"});
 // Trust only this fixture certificate in this process and its children.
 // Never disable TLS certificate verification for Node.
 setDefaultCACertificates([...getCACertificates("default"),await readFile(cert,"utf8")]);
-const tls=createHttpsServer({key:await readFile(key),cert:await readFile(cert)},(req,res)=>{
+const proxy=(req,res)=>{
   if(req.headers.host!==host){res.writeHead(421);res.end();return;}
   // Never destroy a pooled upstream socket after a normally completed
   // response: it could already be serving another asset or API request.
-  const headers={...req.headers,connection:"close","x-forwarded-proto":"https"};
+  const headers={...req.headers,connection:"close","x-forwarded-proto":typedAssistant?"http":"https"};
   delete headers["proxy-connection"];
   const upstream=httpRequest({hostname:"127.0.0.1",port:uiPort,path:req.url,method:req.method,headers,agent:false},r=>{
     const reply={...r.headers};
@@ -67,11 +70,12 @@ const tls=createHttpsServer({key:await readFile(key),cert:await readFile(cert)},
   upstream.on("error",()=>{if(!res.headersSent)res.writeHead(502);res.end();});
   res.once("close",()=>{if(!res.writableFinished)upstream.destroy();});
   req.pipe(upstream);
-});
+};
+const tls=typedAssistant?createHttpServer(proxy):createHttpsServer({key:await readFile(key),cert:await readFile(cert)},proxy);
 await new Promise((yes,no)=>tls.once("error",no).listen(tlsPort,"127.0.0.1",yes));
 const env=Object.fromEntries(Object.entries(process.env).filter(([k])=>!/^(PATCHBOARD_|DIM0_|BETTER_AUTH_|VITE_|JAZZ_|DATABASE_URL$|APP_PORT$|PORT$)/.test(k)));
-Object.assign(env,{CI:"1",PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PRIVATE_DEV:"0",PATCHBOARD_PRIVATE_ORIGIN:origin,
-  PATCHBOARD_PRIVATE_PORT:String(backendPort),PATCHBOARD_OAUTH_CI_RESTART:"0",PATCHBOARD_QA_TYPED_RECORD:"0",PATCHBOARD_QA_HTTPS_TEXT_TABLE:"0",PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0",PATCHBOARD_PERSISTENT_FILTERED_SHARING:"0",PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"0",PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:"0",PATCHBOARD_ACC051_INFLIGHT_QA:"0",
+Object.assign(env,{CI:"1",PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PRIVATE_DEV:typedAssistant?"1":"0",PATCHBOARD_PRIVATE_ORIGIN:origin,
+  PATCHBOARD_PRIVATE_PORT:String(backendPort),PATCHBOARD_OAUTH_CI_RESTART:typedAssistant?"1":"0",PATCHBOARD_QA_TYPED_RECORD:typedAssistant?"1":"0",PATCHBOARD_QA_HTTPS_TEXT_TABLE:"0",PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0",PATCHBOARD_PERSISTENT_FILTERED_SHARING:"0",PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"0",PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:"0",PATCHBOARD_ACC051_INFLIGHT_QA:"0",
   PATCHBOARD_PRIVATE_DIM0_ONLY:"1",VITE_DIM0_JAZZ_CANVAS:"1",VITE_DIM0_QA_NATIVE_SAVED_VIEW:"0",VITE_DIM0_QA_NATIVE_CATALOG_READONLY:"0",VITE_DIM0_PERSISTENT_TEXT_CATALOG:"1",VITE_DIM0_PERSISTENT_FILTERED_SHARING:"0",VITE_DIM0_PERSISTENT_NATIVE_ROW_EDITING:rowEditing?"1":"0",DIM0_JAZZ_PUBLIC_HOST:hostname,APP_PORT:String(uiPort),NODE_EXTRA_CA_CERTS:cert});
 const jobs=[];
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
@@ -1195,7 +1199,7 @@ let stage="startup";
 try{
   await execute("pnpm",["auth:migrate:private"],patchboard);
   await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
-  const owner=await account("Owner"),other=(assistant||narrowChrome)?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
+  const owner=await account("Owner"),other=(assistant||typedAssistant||narrowChrome)?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
   stage="create native board; default off";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
@@ -1205,15 +1209,18 @@ try{
   const board=(await response.json()).board_id;
   await op.goto(origin+"/boards/"+board);
   await expect(op.getByRole("button",{name:"Share this board"})).toBeVisible(options);
-  if(!presentation&&!restoreRehearsal&&!narrowChrome&&!passiveNote&&!rowEditing){
+  if(!typedAssistant&&!presentation&&!restoreRehearsal&&!narrowChrome&&!passiveNote&&!rowEditing){
   const create={board_id:board,request_id:randomUUID(),name:"Persistent table",primary_field_name:"Title",default_view_name:"All rows"};
   assert.equal((await api(op,"records/tables/create",create)).status,404);
   assert.equal((await api(op,"records/views?board_id="+board)).status,404);
   await expect(op.getByRole("button",{name:"Open board Data"})).toHaveCount(0);
   }
-  if(!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
+  if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
 
-  if(assistant){
+  if(typedAssistant){
+    stage="typed assistant QA profile";
+    await nativeTypedDataProof({board,owner,origin,authorize,connect,success,api});
+  }else if(assistant){
     await nativeAssistantProof({board,owner,viewer:await account("Assistant Viewer"),origin,authorize,connect,success,api});
   }else if(rowEditing){
     await runNativeRowEditing(board,owner,other,await account("Viewer"));

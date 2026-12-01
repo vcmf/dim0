@@ -338,6 +338,19 @@ export async function privateBoardRequest(
         actorId: accountId, expectedVersion: parsed.expected_version, value: parsed.value,
       }));
     }
+    // Discover the existing native catalog profile for the authenticated board.
+    // These are hints, not authority: every existing route rechecks its gate/role.
+    if(pathname==="/patchboard-private/api/records/assistant-capabilities" && request.method==="GET"){
+      const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
+      const role=await canvasBoardRole(db,boardId,accountId);
+      const qa=typedRecordQaEnabled(), persistent=persistentTextCatalogEnabled();
+      return json({
+        tableCreate:role==="owner"&&(qa||persistent),
+        patchMode:role==="viewer"?"none":qa?"qa":persistentNativeRowEditingEnabled()?"primary":"none",
+        sharedView:qa||persistentFilteredSharingEnabled(),
+        profile:qa?"qa-typed":persistent?"persistent-text":"disabled",
+      });
+    }
     // Shared authoritative catalog commands; persistent opt-in only enables
     // Owner table/row creation and Owner readback; sharing is separately opted in.
     if(pathname==="/patchboard-private/api/records/tables/create" &&

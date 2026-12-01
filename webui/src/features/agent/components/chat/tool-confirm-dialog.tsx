@@ -17,6 +17,14 @@ const asString = (value: unknown): string => (typeof value === "string" ? value 
 
 /** Human-facing copy + preview for a pending off-board tool request. */
 const describe = (req: ToolConfirmRequest): { title: string; hint: string; preview: string; Icon: typeof GlobeIcon } => {
+  if (req.name === "create_table") {
+    return {
+      title: "Create this table?",
+      hint: "This creates a shared table and its default view on the current board. Approve only this request.",
+      preview: [asString(req.args.name), asString(req.args.primary_field_name), asString(req.args.default_view_name)].join(" / "),
+      Icon: GlobeIcon,
+    }
+  }
   if (req.name === "delete_canvas_entity") {
     return {
       title: "Delete this board entity?",
@@ -85,7 +93,7 @@ export const ToolConfirmDialog = () => {
           {/* "Allow once" gates the next call again; "Allow for this request"
               auto-approves further calls to this tool for the rest of the run. */}
           <Button variant="outline" onClick={() => resolve("once")}>Allow once</Button>
-          {pending.name !== "delete_canvas_entity" && <Button onClick={() => resolve("always")}>Allow for this request</Button>}
+          {!["delete_canvas_entity","create_table"].includes(pending.name) && <Button onClick={() => resolve("always")}>Allow for this request</Button>}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
