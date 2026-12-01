@@ -20,16 +20,21 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {doc_search:"doc_search",write_document:"write_document",learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {format_canvas_entity:"format_canvas_entity",doc_search:"doc_search",write_document:"write_document",learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   // Check BOTH discovered inventories. Explicitly track legacy/raw operations;
   // an unexpected new MCP tool must acquire a native peer or a reviewed boundary.
-  const unpairedMcp = ["create_canvas_entity","create_note","list_boards","read_board","update_canvas_entity"]
-  assert.deepEqual([...externalTools].filter(name=>!Object.values(peers).includes(name)).sort(),unpairedMcp)
-  console.log("NATIVE_REVERSE_INVENTORY",JSON.stringify({paired:Object.keys(peers).length,unpairedMcp}))
+  const mappedContextMcp = ["list_boards"]
+  const unpairedMcp = ["create_canvas_entity","create_note","read_board","update_canvas_entity"]
+  for (const name of mappedContextMcp) assert.ok(externalTools.has(name), name)
+  assert.deepEqual([...externalTools].filter(name=>!Object.values(peers).includes(name)&&!mappedContextMcp.includes(name)).sort(),unpairedMcp)
+  console.log("NATIVE_REVERSE_INVENTORY",JSON.stringify({paired:Object.keys(peers).length,mappedContextMcp,unpairedMcp}))
+  const descriptor=await client.callTool({name:"list_boards",arguments:{}}).then(success)
+  assert.deepEqual(descriptor,{boards:[{board_id:board,title:"Persistent catalog rehearsal"}],truncated:false})
   let turn = 0
   await page.route("https://api.openai.com/v1/chat/completions", async route => {
     const body = route.request().postDataJSON()
     assert.deepEqual(body.tools.map(t => t.function.name).sort(), Object.keys(peers).sort())
+    if(turn===0)assert.ok(body.messages.at(-1).content.includes('"board_title":"'+descriptor.boards[0].title+'"'))
     for (const peer of Object.values(peers)) assert.ok(externalTools.has(peer), peer)
     if (turn > 0) {
       const result = JSON.parse(body.messages.at(-1).content)
@@ -677,5 +682,61 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   assert.equal(docRead.body.version,2)
   assert.deepEqual(docRead.body,await call("get_canvas_entity",{entity_id:doc.id}))
   console.log("NATIVE_DOCUMENT_PARITY_PASS",JSON.stringify({actualMarkdownUpload:true,independentViewerMcp:true,exactCitations:true,ownerReload:true,version:2,documentVersion:2,replayed:true}))
+  const formatId=randomUUID()
+  const original=await call("write_note",{id:formatId,title:"Format parity",markdown:"Preserve this content",note_type:"sheet",x:300,y:400})
+  const formatInput={entity_id:formatId,expected_version:1,request_id:randomUUID(),
+    patch:{position:{x:610,y:720},size:{width:520,height:380},style:{backgroundColor:"#fed7aa",strokeColor:"#123456",fontSize:"L",textAlign:"left"},pinned:true}}
+  let formatTurn=0,reverse
+  const slideId=randomUUID()
+  await page.unroute("https://api.openai.com/v1/chat/completions")
+  await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+    const model=route.request().postDataJSON()
+    let delta
+    if(formatTurn===0){
+      delta={tool_calls:[{index:0,id:"format-write",type:"function",function:{name:"format_canvas_entity",arguments:JSON.stringify(formatInput)}}]}
+    }else if(formatTurn===1){
+      const receipt=JSON.parse(model.messages.at(-1).content)
+      assert.equal(receipt.entities[0].id,formatId)
+      assert.equal(receipt.entities[0].version,2)
+      const committed=await call("get_canvas_entity",{entity_id:formatId})
+      assert.equal(committed.version,2)
+      assert.deepEqual(committed.payload,{...original.payload,version:2,
+        properties:{...original.payload.properties,nodePosition:{type:"position",position:formatInput.patch.position},
+          nodeSize:{type:"size",size:formatInput.patch.size},pinned:{type:"boolean",boolean:true}},
+        style:{...original.payload.style,...formatInput.patch.style}})
+      assert.deepEqual(await call("format_canvas_entity",formatInput),{...receipt,replayed:true})
+      const stale=await client.callTool({name:"format_canvas_entity",arguments:{board_id:board,...formatInput,request_id:randomUUID()}})
+      assert.equal(stale.isError,true);assert.match(stale.content[0].text,/VERSION_CONFLICT/)
+      await call("format_canvas_entity",{entity_id:formatId,expected_version:2,request_id:randomUUID(),patch:{style:{strokeStyle:"dashed"},position:{x:680,y:720}}})
+      reverse=await call("get_canvas_entity",{entity_id:formatId})
+      assert.equal(reverse.version,3)
+      delta={tool_calls:[{index:0,id:"format-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:formatId})}}]}
+    }else if(formatTurn===2){
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),reverse)
+      delta={tool_calls:[{index:0,id:"slide-create",type:"function",function:{name:"write_note",arguments:JSON.stringify({id:slideId,title:"Sprint overview",markdown:"",note_type:"slide",x:1800,y:1200})}}]}
+    }else if(formatTurn===3){
+      const slide=JSON.parse(model.messages.at(-1).content)
+      assert.equal(slide.payload.style.type,"slide")
+      assert.equal(slide.payload.properties.slideName.text,"Sprint overview")
+      assert.deepEqual(slide.payload.properties.nodeSize.size,{width:960,height:540})
+      assert.deepEqual(slide,await call("get_canvas_entity",{entity_id:slideId}))
+      await call("format_canvas_entity",{entity_id:slideId,expected_version:1,request_id:randomUUID(),patch:{slide_name:"Sprint closeout"}})
+      reverse=await call("get_canvas_entity",{entity_id:slideId})
+      delta={tool_calls:[{index:0,id:"slide-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:slideId})}}]}
+    }else if(formatTurn===4){
+      assert.deepEqual(JSON.parse(model.messages.at(-1).content),reverse)
+      assert.equal(reverse.payload.properties.slideName.text,"Sprint closeout")
+      assert.equal(reverse.version,2)
+      delta={content:"Typed format parity complete."}
+    }else throw new Error("Unexpected format model turn")
+    formatTurn++
+    await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+  })
+  await page.bringToFront()
+  await page.getByLabel("Ask this board").fill("Resize and format the note, then create a slide frame")
+  await page.getByRole("button",{name:"Send",exact:true}).click()
+  await expect(page.getByRole("log")).toContainText("Typed format parity complete.",{timeout:30000})
+  assert.equal(formatTurn,5)
+  console.log("NATIVE_FORMAT_PARITY_PASS",JSON.stringify({boardDiscoveryMapped:true,slideFrame:true,slideVersion:2,version:3,exactReadback:true,replay:true,staleDenied:true,unrelatedContentPreserved:true}))
   console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:Object.keys(peers).sort(),version:3}))
 }

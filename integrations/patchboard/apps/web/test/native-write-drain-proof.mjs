@@ -269,12 +269,12 @@ try {
     finally{db.close();}
   };
   const B=await make(b);
-  const appletId=randomUUID(),linkId=randomUUID(),typedNoteId=randomUUID(),folderId=randomUUID(),base={board_id:boardB},style={type:"applet"};
+  const appletId=randomUUID(),linkId=randomUUID(),typedNoteId=randomUUID(),folderId=randomUUID(),docId=randomUUID(),base={board_id:boardB},style={type:"applet"};
   const coverage=[];
   try{
     for(const [name,args] of [
       ["create_note",{...base,text:"Independent B receipt",request_id:randomUUID()}],
-      ["write_document",{...base,id:randomUUID(),expected_version:0,request_id:randomUUID(),title:"Lease document",markdown:"Lease fixture",pages:1,x:0,y:0}],
+      ["write_document",{...base,id:docId,expected_version:0,request_id:randomUUID(),title:"Lease document",markdown:"Lease fixture",pages:1,x:0,y:0}],
       ["write_note",{...base,id:typedNoteId,title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
       ["create_folder",{...base,id:folderId,title:"Folder lease fixture",x:0,y:0}],
       ["create_canvas_entity",{...base,kind:"node",payload:payload(boardB,appletId,1,"one",style)}],
@@ -287,6 +287,7 @@ try {
       ["update_applet_state",{...base,note_id:appletId,expected_version:0,value:{count:1}}],
       ["delete_canvas_entity",{...base,entity_id:appletId,expected_version:3}],
       ["arrange_notes",{...base,entities:[{entity_id:typedNoteId,expected_version:1},{entity_id:folderId,expected_version:1}],request_id:randomUUID()}],
+      ["format_canvas_entity",{...base,entity_id:docId,expected_version:1,request_id:randomUUID(),patch:{position:{x:50,y:80}}}],
     ]){
       const previous=leaseEvents(grantB.id).length;
       await call(B,name,args);

@@ -36,7 +36,8 @@ function createTypedCanvasNode(db: Db, boardId: string, actorId: string,
     roughSeed: Array.from(id).reduce((hash, c) => (hash * 31 + c.charCodeAt(0)) >>> 0, 0),
     label: { markdown: title },
     ...(markdown !== undefined ? { content: { markdown } } : {}),
-    properties: { ...template.properties, nodePosition: { type: "position", position: { x, y } } },
+    properties: { ...template.properties, nodePosition: { type: "position", position: { x, y } },
+      ...(note_type === "slide" ? { slideName: { type: "text", text: title } } : {}) },
     ...(parent_id ? { parentId: parent_id } : {}),
   } satisfies CanvasPayload;
   return createCanvasEntity(db, { boardId, actorId, kind: "node", payload });

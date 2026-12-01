@@ -12,13 +12,14 @@ for (const { label, make } of engineCases) {
         const repo = new ChatRepo(engine)
         const scope = { subjectId: "subject", accountId: "actor", boardId: "board" }
         const key = jazzChatKey(scope)
-        const context = jazzTurnContext(scope.boardId, "folder", ["note", "note"])
+        const context = jazzTurnContext(scope.boardId, "folder", ["note", "note"], "Board title")
         const user = jazzMessage(scope, "user", "Edit selected note", context)
         const assistant = withJazzToolResult(jazzMessage(scope, "assistant", "Done"), "navigate",
           {target:"folder"}, {folder_id:"folder",version:2})
         await repo.saveTranscript(key, key, [user, assistant])
         const restored = await repo.getMessages(key)
         const history = toLlmHistory(restored)
+        expect(history[0].content).toContain('"board_title":"Board title"')
         expect(history[0].content).toContain('"current_folder":"folder"')
         expect(history[0].content).toContain('"selected_entity_ids":["note"]')
         expect(history[1].content).toContain('name="navigate"')

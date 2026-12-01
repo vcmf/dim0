@@ -1,3 +1,4 @@
+import type {canvasFormatIdentity} from "../canvas-format.ts";
 import type {canvasDocumentIdentity} from "../canvas-document.ts";
 import type {canvasArrangeIdentity} from "../canvas-layout.ts";
 /**
@@ -26,10 +27,10 @@ export type ProtectedMcpWriteLease=Readonly<{
   id:string;grantId:string;admissionId:string;
 }>;
 export type McpLeaseOperation=Readonly<{
-  tool:"create_note"|"write_note"|"write_document"|"create_folder"|"link_notes"|"group_canvas_entities"|"arrange_notes"|"move_canvas_entities"|"create_canvas_entity"|"update_canvas_entity"|
+  tool:"format_canvas_entity"|"create_note"|"write_note"|"write_document"|"create_folder"|"link_notes"|"group_canvas_entities"|"arrange_notes"|"move_canvas_entities"|"create_canvas_entity"|"update_canvas_entity"|
     "patch_canvas_entity"|"delete_canvas_entity"|"update_applet_state"|
     "patch_typed_record"|"call-api-write";
-  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;
+  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>|ReturnType<typeof canvasFormatIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;
 }>;
 function serialized<T>(db:DatabaseSync,action:()=>T):T {
   db.exec("BEGIN IMMEDIATE");
@@ -53,7 +54,7 @@ export function beginProtectedMcpWriteLease(
         throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
     }
     if(operation?.identity &&
-      (!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document","patch_typed_record","call-api-write"].includes(operation.tool) ||
+      (!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document","format_canvas_entity","patch_typed_record","call-api-write"].includes(operation.tool) ||
         operation.identity.tool!==operation.tool ||
         operation.identity.boardId!==grant.boardId))
       throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
@@ -169,12 +170,12 @@ function isCanvasLeaseIdentity(value:unknown):value is ReturnType<typeof canvasP
 }
 
 /** Batch receipts are committed atomically with every changed entity. */
-function isCanvasBatchLeaseIdentity(value:unknown):value is ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>{
+function isCanvasBatchLeaseIdentity(value:unknown):value is ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>|ReturnType<typeof canvasFormatIdentity>{
   if(!value || typeof value!=="object" || Array.isArray(value))return false;
   const v=value as Record<string,unknown>;
   const uuid=(id:unknown)=>typeof id==="string" &&
     /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/i.test(id);
-  return (v.tool==="move_canvas_entities"||v.tool==="group_canvas_entities"||v.tool==="arrange_notes"||v.tool==="write_document") && uuid(v.receiptId) && uuid(v.boardId) && uuid(v.actorId) &&
+  return (v.tool==="move_canvas_entities"||v.tool==="group_canvas_entities"||v.tool==="arrange_notes"||v.tool==="write_document"||v.tool==="format_canvas_entity") && uuid(v.receiptId) && uuid(v.boardId) && uuid(v.actorId) &&
     typeof v.requestId==="string" && /^[A-Za-z0-9_-]{1,128}$/.test(v.requestId) &&
     typeof v.fingerprint==="string" && /^[a-f0-9]{64}$/.test(v.fingerprint);
 }
@@ -199,7 +200,7 @@ export async function reconcileTerminatedCanvasWriteLease(
   // The proof requires a separately verified dead/fenced worker. A missing
   // Jazz receipt alone says NOTHING about an in-flight worker's future commit.
   if(!proof.workerTerminated)return {status:"WORKER_MAY_STILL_COMMIT",settled:false};
-  if(!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document"].includes(row.tool_name) || !row.operation_identity)
+  if(!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document","format_canvas_entity"].includes(row.tool_name) || !row.operation_identity)
     return {status:"UNKNOWN_OPERATION",settled:false};
   if(!row.verified_subject_id || !row.verified_board_id)
     return {status:"UNKNOWN_OPERATION",settled:false};
@@ -227,11 +228,11 @@ export async function reconcileTerminatedCanvasWriteLease(
     (admitted && (admitted.board_id!==identity.boardId ||
       admitted.user_id!==grant.user_id)))
     return {status:"RECEIPT_MISMATCH",settled:false};
-  if(identity.tool==="move_canvas_entities"||identity.tool==="group_canvas_entities"||identity.tool==="arrange_notes"||identity.tool==="write_document"){
+  if(identity.tool==="move_canvas_entities"||identity.tool==="group_canvas_entities"||identity.tool==="arrange_notes"||identity.tool==="write_document"||identity.tool==="format_canvas_entity"){
     const batch=await jazz.one(app.canvasBatchReceipts.where({id:identity.receiptId}),{tier:"remote"});
     if(!batch)return {status:"NO_RECEIPT",settled:false};
     if(batch.boardId!==identity.boardId || batch.actorId!==identity.actorId ||
-      batch.requestId!==identity.requestId || batch.operation!==(identity.tool==="move_canvas_entities"?"reparent":identity.tool==="group_canvas_entities"?"group":identity.tool==="arrange_notes"?"arrange":"document") ||
+      batch.requestId!==identity.requestId || batch.operation!==(identity.tool==="move_canvas_entities"?"reparent":identity.tool==="group_canvas_entities"?"group":identity.tool==="arrange_notes"?"arrange":identity.tool==="format_canvas_entity"?"format":"document") ||
       batch.fingerprint!==identity.fingerprint || !Array.isArray(batch.committedEntities) ||
       batch.committedEntities.length<1)
       return {status:"RECEIPT_MISMATCH",settled:false};

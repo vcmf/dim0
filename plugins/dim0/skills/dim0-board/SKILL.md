@@ -11,8 +11,9 @@ Run `list_boards` first. Only the board explicitly approved during the
 OAuth consent flow is accessible. If the expected board is absent, have the
 account holder sign into **their own** Dim0 browser profile, redeem a board
 invite, and reconnect/approve it. Do not try guessed board IDs or ask for
-access tokens. Read `read_board` for board data and
-`list_canvas_entities` for visible cards, links and applets.
+access tokens. Use `list_canvas_entities` for canonical visible cards, links,
+folders, slides and applets. `read_board` reads a separate legacy collection,
+not the current canvas.
 To find a note by title, body or ID across folders, call `search_notes` with
 the authorized board ID and a query. Continue with the returned `next_offset`
 until it is null, including after an empty page. Read the selected entity
@@ -24,7 +25,8 @@ Prefer `write_note` for ordinary Markdown cards. Provide the authorized
 `board_id`, a fresh UUID `id`, `title`, `markdown`, `x`, `y`, and an optional
 `note_type` (defaults to rectangle). Choose rectangle, text, sheet, ellipse,
 diamond, soft-diamond, tag, layered-circle, layered-rectangle, thought-cloud,
-capsule, or layered-diamond. An optional `parent_id` must be an existing
+capsule, layered-diamond, or slide. For a slide frame use the slide title and
+empty Markdown if no body is needed. An optional `parent_id` must be an existing
 folder on the board; null or omission means root. The server supplies the
 canonical native defaults. If a response is lost, read the supplied ID
 before attempting another creation.
@@ -106,15 +108,29 @@ versioned batch move; read the new version before any other edit.
    with `note_type: "applet"` and the JSX in `markdown`; use `patch_canvas_entity`
    with `field_patch: { "applet_source": "..." }` for a source edit. The shared
    compiler rejects invalid source before commit, and runtime state is retained.
-   Other executable formats and style are not covered. Existing raw replacement
-   requires the full current payload,
-   preserving the ID, graph and unrelated fields, with the current version.
+   Other executable formats remain outside this typed contract. Avoid raw
+   replacement for ordinary edits; use the typed formatting operation below.
 4. If `VERSION_CONFLICT` occurs, **do not retry stale input blindly**.
    Re-read the current version, compare edits and ask which change to keep.
 
 `updatedBy` is assigned by the server from the OAuth bearer subject's
 Jazz account. Do not claim that a display name, ChatGPT identity or
 text in the card proves the writer's identity.
+
+## Format, resize or reconnect a canvas entity
+
+Read the current entity. Call `format_canvas_entity` with `board_id`,
+`entity_id`, current `expected_version`, stable `request_id` and an
+allowlisted `patch`. Example patch:
+`{"position":{"x":200,"y":150},"size":{"width":320,"height":180},"style":{"backgroundColor":"#fed7aa"}}`.
+For a node use position, size, z_index, pinned or visual style; for a slide
+frame use slide_name to change its presentation name. For a link use link_label,
+visual style (including pathStyle, sourceArrowhead, targetArrowhead), or
+endpoints with source_id and target_id in the same folder. Reconnecting to a
+different node uses its center. Existing content and group/folder membership
+are preserved. Reuse an identical request for replay; after a stale version
+read again. Do not pass arbitrary payloads, change entity type, or set parent
+or group membership through formatting; use the dedicated operations.
 
 ## Shared documents and citations
 

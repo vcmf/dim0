@@ -21,8 +21,8 @@ export const saveJazzChat = async (scope: JazzChatScope, messages: ChatMessage[]
   await (await getLocalStores()).chats.saveTranscript(key, key, messages)
 }
 
-export function jazzTurnContext(boardId: string, rootId: string | null, selectedIds: readonly string[]): string {
-  return JSON.stringify({ board_id: boardId, current_folder: rootId, selected_entity_ids: [...new Set(selectedIds)] })
+export function jazzTurnContext(boardId: string, rootId: string | null, selectedIds: readonly string[], boardTitle?: string): string {
+  return JSON.stringify({ board_id: boardId, board_title: boardTitle, current_folder: rootId, selected_entity_ids: [...new Set(selectedIds)] })
 }
 
 export function jazzMessage(scope: JazzChatScope, role: "user" | "assistant", text: string, context?: string): ChatMessage {
