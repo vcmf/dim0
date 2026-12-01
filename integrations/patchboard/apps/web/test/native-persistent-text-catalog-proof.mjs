@@ -1256,7 +1256,7 @@ try{
     const fresh=await api(paginationOwner.page,"boards",{title:"Fresh 501-ID fixture"});
     assert.equal(fresh.status,201);
     const paginationBoard=fresh.body.board_id,ids=Array.from({length:501},()=>randomUUID());
-    await Promise.all([op,np,paginationOwner.page].map(page=>page.goto("about:blank")));
+    await Promise.all([op,np,diagramOwner.page,diagramEditor.page,paginationOwner.page].map(page=>page.goto("about:blank")));
     stage="pagination: seed known IDs in closed disposable store";
     const template=JSON.parse(await readFile(join(patchboard,"packages/jazz-schema/canvas-note-templates.json"),"utf8")).rectangle;
     await offline(async db=>{

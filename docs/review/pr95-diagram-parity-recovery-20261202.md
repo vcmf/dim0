@@ -76,3 +76,9 @@ English accounts and explicit styled navigation. The focused rerun
 passed all three follow-up scenarios. Focused frontend: 24/24.
 Server canvas/hierarchy/grant ordering: 19/19, including the concurrent
 cancellation test. No production data was accessed.
+
+The combined local headless run on ae7722ba passed all 12 original
+cases, both recovery scenarios, external/native exact replay and the
+501-ID pagination proof. The final harness also parks the two additional
+diagram-test pages before the deliberate offline pagination snapshot;
+this removes their reconnect requests while Jazz is stopped.
