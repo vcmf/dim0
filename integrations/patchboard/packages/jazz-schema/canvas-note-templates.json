@@ -1012,5 +1012,86 @@
         "text": "python"
       }
     }
+  },
+  "applet": {
+    "type": "note",
+    "version": 1,
+    "style": {
+      "type": "applet",
+      "angle": 0,
+      "strokeColor": "#00000000",
+      "strokeWidth": 2,
+      "strokeStyle": "solid",
+      "backgroundColor": "#faf4ed",
+      "fillStyle": "solid",
+      "textColor": "#000000",
+      "textStyle": "normal",
+      "opacity": 100,
+      "groupIds": [],
+      "roughness": 0,
+      "roundness": 1,
+      "fontFamily": "sans-serif",
+      "fontSize": "S",
+      "textAlign": "left"
+    },
+    "content": {
+      "markdown": "<Widget state={{ count: 0 }} persist>\n  <Card className=\"p-4 max-w-sm\">\n    <CardHeader><CardTitle>Counter</CardTitle></CardHeader>\n    <CardContent>\n      <div className=\"text-3xl font-bold mb-3\">{count}</div>\n      <div className=\"flex gap-2\">\n        <Button variant=\"outline\" onClick={set(\"count\", count - 1)}>–</Button>\n        <Button onClick={set(\"count\", count + 1)}>+</Button>\n        <Button variant=\"ghost\" onClick={set(\"count\", 0)}>reset</Button>\n      </div>\n    </CardContent>\n  </Card>\n</Widget>"
+    },
+    "minWidth": 720,
+    "minHeight": 440,
+    "properties": {
+      "nodePosition": {
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "position"
+      },
+      "nodeSize": {
+        "size": {
+          "width": 720,
+          "height": 440
+        },
+        "type": "size"
+      },
+      "nodeZIndex": {
+        "number": 0,
+        "type": "number"
+      },
+      "emoji": {
+        "type": "icon",
+        "icon": {
+          "type": "emoji",
+          "emoji": ""
+        }
+      },
+      "pinned": {
+        "type": "boolean",
+        "boolean": false
+      },
+      "listOrder": {
+        "type": "number",
+        "number": 0
+      },
+      "url": {
+        "type": "url"
+      },
+      "imageUrl": {
+        "type": "image"
+      },
+      "iconData": {
+        "type": "icon"
+      },
+      "slideName": {
+        "type": "text"
+      },
+      "slideNumber": {
+        "type": "number"
+      },
+      "programmingLanguage": {
+        "type": "text",
+        "text": "python"
+      }
+    }
   }
 }

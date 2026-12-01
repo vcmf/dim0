@@ -1,10 +1,12 @@
+import { assertAppletSource } from "./canvas-applet-source.ts";
 import { z } from "zod";
 import type { Db } from "jazz-tools";
 import templates from "@patchboard/jazz-schema/canvas-note-templates.json" with { type: "json" };
-import { canvasEntityIdPattern, createCanvasEntity, CanvasInvalid, type CanvasPayload } from "./canvas-entity-service.ts";
+import { canvasEntityIdPattern, createCanvasEntity, checkAccess, CanvasInvalid, type CanvasPayload } from "./canvas-entity-service.ts";
 
-type NoteType = Exclude<keyof typeof templates, "folder">;
-export const markdownNoteTypes = Object.keys(templates).filter(type => type !== "folder") as [NoteType, ...NoteType[]];
+type NoteType = Exclude<keyof typeof templates, "folder" | "applet">;
+export const markdownNoteTypes = Object.keys(templates).filter(type => type !== "folder" && type !== "applet") as [NoteType, ...NoteType[]];
+const typedNoteTypes = [...markdownNoteTypes,"applet"] as const;
 const entityId = z.string().regex(canvasEntityIdPattern);
 
 const placement = {
@@ -19,7 +21,7 @@ const placement = {
 export const writeNoteInput = z.object({
   ...placement,
   markdown: z.string().max(16000),
-  note_type: z.enum(markdownNoteTypes).default("rectangle"),
+  note_type: z.enum(typedNoteTypes).default("rectangle"),
 }).strict();
 
 export const createFolderInput = z.object(placement).strict();
@@ -43,6 +45,10 @@ function createTypedCanvasNode(db: Db, boardId: string, actorId: string,
 export async function createTypedCanvasNote(db: Db, boardId: string, actorId: string, input: unknown) {
   const parsed = writeNoteInput.safeParse(input);
   if (!parsed.success) throw new CanvasInvalid("Invalid typed note");
+  if(parsed.data.note_type==="applet"){
+    await checkAccess(db,boardId,actorId,true);
+    assertAppletSource(parsed.data.markdown);
+  }
   return createTypedCanvasNode(db, boardId, actorId, parsed.data);
 }
 

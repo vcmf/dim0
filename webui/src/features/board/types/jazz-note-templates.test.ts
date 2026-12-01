@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process"
 import { readFileSync, writeFileSync } from "node:fs"
 import { resolve } from "node:path"
 import { describe, expect, it } from "vitest"
@@ -11,8 +12,11 @@ import { markdownNoteTypes } from "@/features/agent/jazz/board-tools"
 const target = resolve(process.cwd(), "../integrations/patchboard/packages/jazz-schema/canvas-note-templates.json")
 
 describe("Jazz typed note creation defaults", () => {
+  it("keeps the server applet validator generated from the native compiler", () => {
+    execFileSync(process.execPath, ["scripts/generate-jazz-applet-validator.mjs","--check"], { cwd:process.cwd() })
+  })
   it("keeps the server templates identical to the canonical native note factory", () => {
-    const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const].map(nodeType => {
+    const templates = Object.fromEntries([...markdownNoteTypes, "folder" as const, "applet" as const].map(nodeType => {
       const note = createDefaultNote({ boardId: "fixture", nodeType })
       const template = Object.fromEntries(Object.entries(note).filter(([key]) =>
         !["id", "graphUid", "createdAt", "roughSeed"].includes(key)))
@@ -22,7 +26,7 @@ describe("Jazz typed note creation defaults", () => {
     if (process.env.UPDATE_JAZZ_NOTE_TEMPLATES === "1") writeFileSync(target, serialized)
     expect(JSON.parse(readFileSync(target, "utf8"))).toEqual(JSON.parse(serialized))
     const guidanceFile=resolve(process.cwd(),"../integrations/patchboard/packages/jazz-schema/canvas-authoring-guides.json")
-    const guidance={diagram:readFileSync(resolve(process.cwd(),"src/features/agent/prompts/skills/diagram.md"),"utf8")}
+    const guidance={diagram:readFileSync(resolve(process.cwd(),"src/features/agent/prompts/skills/diagram.md"),"utf8"),applet:readFileSync(resolve(process.cwd(),"src/features/agent/prompts/skills/applet.md"),"utf8")}
     if(process.env.UPDATE_JAZZ_NOTE_TEMPLATES==="1")writeFileSync(guidanceFile,JSON.stringify(guidance,null,2)+"\n")
     expect(JSON.parse(readFileSync(guidanceFile,"utf8"))).toEqual(guidance)
     const limits = JSON.stringify({ maxDepth: MAX_BOARD_DEPTH, maxFoldersPerLayer: NODE_LIMITS.folder }, null, 2) + "\n"

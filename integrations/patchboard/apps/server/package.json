@@ -17,10 +17,14 @@
     "@modelcontextprotocol/sdk": "1.29.0",
     "@patchboard/account-domain": "workspace:*",
     "@patchboard/jazz-schema": "workspace:*",
+    "acorn": "8.18.0",
+    "acorn-jsx": "5.3.2",
     "better-auth": "1.7.1",
+    "clsx": "2.1.1",
     "effect": "catalog:",
     "jazz-tools": "catalog:",
     "jose": "6.2.10",
+    "tailwind-merge": "3.4.0",
     "zod": "3.25.76"
   },
   "devDependencies": {

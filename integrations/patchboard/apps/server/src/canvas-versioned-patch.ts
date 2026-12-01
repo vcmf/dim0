@@ -1,3 +1,4 @@
+import { assertAppletSource } from "./canvas-applet-source.ts";
 /**
  * ACC-051 canvas-only, single-field versioned mutation. Typed Teable record
  * parity is OUT OF SCOPE. Both private HTTP and MCP route to this command.
@@ -21,6 +22,7 @@ import {
 export const canvasFieldPatchSchema = z.union([
   z.object({label_markdown:z.string().max(2000)}).strict(),
   z.object({content_markdown:z.string().max(16000)}).strict(),
+  z.object({applet_source:z.string().max(16000)}).strict(),
 ]);
 export type CanvasFieldPatch = Readonly<z.infer<typeof canvasFieldPatchSchema>>;
 const markdownNoteTypeSet = new Set<string>(markdownNoteTypes);
@@ -79,7 +81,7 @@ export function canvasPatchOperationIdentity(input:CanvasVersionedPatchInput){
     entityId:jazzCanvasStorageId(input.id),requestId:input.requestId,
     expectedVersion:input.expectedVersion,
     ...ids(input),fingerprint:fingerprint(input),
-    ...("content_markdown" in input.patch ? {field:"content.markdown" as const} : {}),
+    ...(("content_markdown" in input.patch || "applet_source" in input.patch) ? {field:"content.markdown" as const} : {}),
   };
 }
 
@@ -141,20 +143,22 @@ export async function patchCanvasMarkdown(
     if(entity.version!==input.expectedVersion)throw new CanvasConflict();
     if(entity.kind!=="node")throw new CanvasInvalid("Only canvas nodes can be patched");
     const old=projectCanvasEntity(entity);
-    const body="content_markdown" in input.patch;
+    const applet="applet_source" in input.patch;
+    const body="content_markdown" in input.patch || applet;
     const field=body?"content":"label";
     if(body){
       const style=old.payload.style;
       if(old.payload.type!=="note" || !style || typeof style!=="object" ||
-        Array.isArray(style) || typeof style.type!=="string" || !markdownNoteTypeSet.has(style.type))
-        throw new CanvasInvalid("Content patch requires an ordinary markdown note");
+        Array.isArray(style) || typeof style.type!=="string" || (applet ? style.type!=="applet" : !markdownNoteTypeSet.has(style.type)))
+        throw new CanvasInvalid(applet?"Applet source patch requires an applet note":"Content patch requires an ordinary markdown note");
+      if("applet_source" in input.patch)assertAppletSource(input.patch.applet_source);
     }
     const previous=old.payload[field];
     // Ordinary notes can have no body yet; do not silently overwrite malformed rich text.
     if((!body || previous!==undefined) &&
       (!previous || typeof previous!=="object" || Array.isArray(previous)))
       throw new CanvasInvalid("Canvas node has no valid "+field+" object");
-    const markdown="content_markdown" in input.patch?input.patch.content_markdown:input.patch.label_markdown;
+    const markdown="applet_source" in input.patch?input.patch.applet_source:"content_markdown" in input.patch?input.patch.content_markdown:input.patch.label_markdown;
     const nextVersion=entity.version+1;
     const payload={...old.payload,
       version:nextVersion,

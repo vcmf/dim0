@@ -1,4 +1,5 @@
-import { learnCanvasDiagram } from "./canvas-authoring-guide.ts";
+import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
+import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput, canvasArrangeIdentity } from "./canvas-layout.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
@@ -286,6 +287,7 @@ async function executePrivateMcp(
       : error instanceof CanvasPermissionDenied ? "BOARD_ACCESS_DENIED"
       : error instanceof CanvasHierarchyConflict ? error.code
       : error instanceof CanvasConflict ? "VERSION_CONFLICT"
+      : error instanceof CanvasAppletInvalid ? "APPLET_SOURCE_INVALID: "+error.message
       : error instanceof CanvasInvalid ? "INVALID_ENTITY"
       : error instanceof PersistedWriteRejectedError ? "WRITE_REJECTED"
       : "CANVAS_OPERATION_FAILED",
@@ -293,6 +295,17 @@ async function executePrivateMcp(
   // Values reached this handler as JSON over HTTP; Zod 3 lacks z.json().
   const canvasEntity = z.record(z.string(), z.unknown()).transform((value): CanvasPayload => value as CanvasPayload);
   const canvasId = z.string().regex(canvasEntityIdPattern);
+
+  if (canRead()) mcpServer.registerTool("learn_generate_applet", {
+    description: "Load the native declarative applet grammar, examples and Jazz-specific authoring contract.",
+    annotations: { readOnlyHint: true },
+    inputSchema: z.object({board_id:boardId}).strict(),
+  }, async ({board_id}) => {
+    if (!admitted("board:read")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if (board_id !== grant.boardId) return errorText("BOARD_ACCESS_DENIED");
+    try { return output(await learnCanvasApplet(db,board_id,actorId)); }
+    catch (error) { return canvasFailure(error); }
+  });
 
   if (canRead()) mcpServer.registerTool("learn_generate_diagram", {
     description: "Load shared native diagram authoring guidance for linked notes, shapes, connections and layout.",
@@ -414,7 +427,7 @@ async function executePrivateMcp(
   }, undefined, { tool: "create_folder" }));
 
   if (canWrite()) mcpServer.registerTool("write_note", {
-    description: "Create an ordinary Markdown note with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",
+    description: "Create an ordinary Markdown note or compiler-validated applet (note_type=applet; markdown contains JSX) with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: writeNoteInput.extend({ board_id: boardId }),
   }, async ({ board_id, ...input }) => withWriteLease(async () => {
@@ -460,7 +473,7 @@ async function executePrivateMcp(
   },undefined,{tool:"update_canvas_entity"}));
 
   if (canWrite()) mcpServer.registerTool("patch_canvas_entity", {
-    description:"Patch exactly one note field: label_markdown (title) or content_markdown (ordinary markdown body, not executable source). Use version CAS and a stable request_id; Jazz commits the entity, receipt and event once.",
+    description:"Patch exactly one note field: label_markdown (title), content_markdown (ordinary markdown body), or applet_source (validated JSX for applets only). Use version CAS and a stable request_id; Jazz commits the entity, receipt and event once.",
     annotations:{readOnlyHint:false,destructiveHint:false},
     inputSchema:z.object({
       board_id:boardId,entity_id:canvasId,

@@ -1,4 +1,5 @@
-import { learnCanvasDiagram } from "./canvas-authoring-guide.ts";
+import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
+import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
 import { arrangeCanvasNotes, arrangeNotesInput } from "./canvas-layout.ts";
 import { searchCanvasNotes, searchInput } from "./canvas-note-search.ts";
 import { createTypedCanvasNote, writeNoteInput, createCanvasFolder, createFolderInput } from "./canvas-note-create.ts";
@@ -433,6 +434,10 @@ export async function privateBoardRequest(
       const role = await canvasBoardRole(db, boardId, accountId);
       return json({ board_id: boardId, role, entities: await listCanvasEntities(db, boardId, accountId) });
     }
+    if (pathname === "/patchboard-private/api/canvas/learn-applet" && request.method === "GET") {
+      const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
+      return json(await learnCanvasApplet(db,boardId,accountId));
+    }
     if (pathname === "/patchboard-private/api/canvas/learn-diagram" && request.method === "GET") {
       const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
       return json(await learnCanvasDiagram(db,boardId,accountId));
@@ -687,6 +692,7 @@ export async function privateBoardRequest(
     if (error instanceof CanvasConflict) return json({ error: "Canvas version conflict" }, 409);
     if (error instanceof CanvasPatchRequestConflict) return json({error:"Request ID conflict"},409);
     if (error instanceof CanvasPatchCommitUnknown) return json({error:"Commit outcome unknown",request_id:error.requestId,retry_same_request_only:true},503);
+    if (error instanceof CanvasAppletInvalid) return json({error:"APPLET_SOURCE_INVALID",detail:error.message},400);
     if (error instanceof CanvasInvalid) return json({ error: "Invalid canvas payload" }, 400);
     if(error instanceof TypedCatalogInvalid)return json({error:error.message},400);
     if(error instanceof TypedCatalogConflict)return json({error:error.message},409);

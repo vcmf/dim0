@@ -102,8 +102,12 @@ versioned batch move; read the new version before any other edit.
    `request_id`, and exactly one `field_patch`: `{ "label_markdown": "Title" }`
    or `{ "content_markdown": "Body" }`. Reuse the same request ID and inputs
    only for an identical retry. The server preserves unrelated fields.
-3. Executable applet/code source and style are not covered by this typed body
-   operation. Existing raw replacement requires the full current payload,
+3. For a declarative applet, load `learn_generate_applet`. Use `write_note`
+   with `note_type: "applet"` and the JSX in `markdown`; use `patch_canvas_entity`
+   with `field_patch: { "applet_source": "..." }` for a source edit. The shared
+   compiler rejects invalid source before commit, and runtime state is retained.
+   Other executable formats and style are not covered. Existing raw replacement
+   requires the full current payload,
    preserving the ID, graph and unrelated fields, with the current version.
 4. If `VERSION_CONFLICT` occurs, **do not retry stale input blindly**.
    Re-read the current version, compare edits and ask which change to keep.
