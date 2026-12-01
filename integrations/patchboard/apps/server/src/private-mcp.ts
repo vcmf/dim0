@@ -35,7 +35,7 @@ import {
 } from "./canvas-entity-service.ts";
 import { getSharedAppletState, saveSharedAppletState } from "./applet-state-service.ts";
 import { patchCanvasMarkdown, canvasFieldPatchSchema, canvasPatchOperationIdentity, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
-import {createTextTable,textTableOperationIdentity,
+import {createTextTable,textTableOperationIdentity,addTextRow,textRowOperationIdentity,TypedCatalogLimit,
   TypedCatalogInvalid,TypedCatalogConflict,TypedCatalogCommitUnknown
 } from "./typed-catalog.ts";
 import {qaHttpsCatalogProfile,qaHttpsCatalogBoardAllowed} from "./qa-https-catalog-profile.ts";
@@ -535,6 +535,34 @@ async function executePrivateMcp(
       requestId:request_id,patch:field_patch,
     })} : {}),
   }));
+
+  // QA only; the native persistent Data route is unchanged. Current Owner
+  // is enforced inside addTextRow, not inferred from OAuth consent.
+  if(typedRecordQaEnabled()&&canWrite())mcpServer.registerTool("add_text_row",{
+    description:"QA only: add one primary-text row to an existing single-text table as current Owner. Stable request_id replays the original record and receipt. Supply the current schema_version and field_id.",
+    annotations:{readOnlyHint:false,destructiveHint:false},
+    inputSchema:z.object({board_id:boardId,dataset_id:boardId,field_id:boardId,
+      schema_version:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+      request_id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),value:z.string().max(2000)}).strict(),
+  },async({board_id,dataset_id,field_id,schema_version,request_id,value})=>{
+    const command={boardId:board_id,datasetId:dataset_id,fieldId:field_id,
+      schemaVersion:schema_version,requestId:request_id,value,actorId};
+    return withWriteLease(async()=>{
+      if(!admitted("board:write")||!typedRecordQaEnabled())return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+      if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+      try{return output(await addTextRow(db,command,{beforeWriteSubmit}));}
+      catch(error){return errorText(error instanceof CanvasPatchAdmissionRevoked?"GRANT_ADMISSION_EXPIRED_OR_INVALID":
+        error instanceof TypedRecordPermissionDenied?"BOARD_ACCESS_DENIED":
+        error instanceof TypedRecordGuardDenied?"SERVICE_GUARD_DENIED":
+        error instanceof TypedRecordFieldInvalid?"INVALID_FIELD":
+        error instanceof TypedRecordSchemaConflict?"SCHEMA_VERSION_CONFLICT":
+        error instanceof TypedRecordRequestConflict?"REQUEST_ID_CONFLICT":
+        error instanceof TypedCatalogLimit?"CATALOG_ROW_LIMIT_500":
+        error instanceof PersistedWriteRejectedError?"WRITE_REJECTED":
+        error instanceof TypedRecordCommitUnknown?"COMMIT_OUTCOME_UNKNOWN: retry same request_id":
+        "TYPED_RECORD_OPERATION_FAILED");}
+    },request_id,{tool:"add_text_row",...(board_id===grant.boardId?{identity:textRowOperationIdentity(command)}:{})});
+  });
 
   // This first TYPED dataset mutation is not a new production entitlement
   // for an old board:write grant. Local/disposable QA only until explicit

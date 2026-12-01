@@ -4,13 +4,14 @@ import { disabledTypedData, jazzTypedDataTools, parseAssistantViewLink } from ".
 const boardId="00000000-0000-4000-8000-000000000001"
 const datasetId="00000000-0000-4000-8000-000000000002"
 const viewId="00000000-0000-4000-8000-000000000003"
-const caps={profile:"qa-typed" as const,tableCreate:true,patchMode:"qa" as const,sharedView:true}
+const caps={profile:"qa-typed" as const,tableCreate:true,rowCreate:true,patchMode:"qa" as const,sharedView:true}
 
 describe("typed assistant profile and credential boundary",()=>{
   it("does not discover disabled tools or expose write tools to viewers",()=>{
     expect(jazzTypedDataTools(boardId,disabledTypedData,true,()=>{})).toEqual([])
     expect(jazzTypedDataTools(boardId,caps,false,()=>{}).map(t=>t.name)).toEqual(["read_typed_view"])
-    expect(jazzTypedDataTools(boardId,caps,true,()=>{}).map(t=>t.name).sort()).toEqual(["create_table","patch_typed_record","read_typed_view"])
+    expect(jazzTypedDataTools(boardId,caps,true,()=>{}).map(t=>t.name).sort()).toEqual(["add_text_row","create_table","patch_typed_record","read_typed_view"])
+    expect(jazzTypedDataTools(boardId,{...caps,profile:"persistent-text",rowCreate:false},true,()=>{}).map(t=>t.name)).not.toContain("add_text_row")
   })
   it("rejects foreign links and tokens in model arguments",()=>{
     const token="a".repeat(43)

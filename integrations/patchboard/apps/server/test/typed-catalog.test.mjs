@@ -136,6 +136,11 @@ test("single owner catalog transaction, lost reply replay, three rows and restar
       for(const [index,value] of ["Demo alpha","Internal planning","Demo beta"].entries()){
         const inputRow={boardId,datasetId:created.datasetId,actorId:actors.owner,
           requestId:"row-"+index,schemaVersion:1,fieldId:created.fieldId,value};
+        let checks=0;
+        await assert.rejects(()=>addTextRow(server.db,inputRow,{beforeWriteSubmit:()=>{
+          if(++checks===3)throw new Error("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+        }}),/GRANT_ADMISSION_EXPIRED_OR_INVALID/);
+        assert.equal(checks,3);
         const first=await addTextRow(server.db,inputRow);
         assert.equal(first.version,1);
         assert.equal(first.replayed,false);

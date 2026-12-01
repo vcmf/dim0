@@ -401,7 +401,7 @@ try {
   try {
     await connectWriter();
     assert.deepEqual((await writer.listTools()).tools.map(t => t.name).sort(),
-      ["arrange_notes", "create_canvas_entity", "create_folder", "create_note", "delete_canvas_entity", "doc_search", "format_canvas_entity", "get_applet_state",
+      [...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["add_text_row"]:[]),"arrange_notes", "create_canvas_entity", "create_folder", "create_note", "delete_canvas_entity", "doc_search", "format_canvas_entity", "get_applet_state",
        "get_canvas_entity", "group_canvas_entities", "learn_generate_applet", "learn_generate_diagram", "link_notes", "list_boards", "list_canvas_entities", "move_canvas_entities", "navigate", "patch_canvas_entity",
        ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1" ? ["patch_typed_record"] : []),
        "read_board", ...(process.env.PATCHBOARD_QA_TYPED_RECORD==="1"?["read_typed_view"]:[]),
@@ -535,6 +535,7 @@ try {
         ["update_applet_state", { board_id: boardId, note_id: canvasId, expected_version: 1,
           value: { count: 999 } }],
       ];
+      if(process.env.PATCHBOARD_QA_TYPED_RECORD==="1")deniedCalls.push(["add_text_row",{board_id:boardId,dataset_id:randomUUID(),field_id:randomUUID(),schema_version:1,request_id:randomUUID(),value:"Denied row"}]);
       if(process.env.PATCHBOARD_QA_TYPED_RECORD==="1")deniedCalls.push(["patch_typed_record",{
         board_id:boardId,dataset_id:randomUUID(),record_id:randomUUID(),schema_version:3,
         expected_version:7,request_id:randomUUID(),set:{[randomUUID()]:"Denied typed callback"}

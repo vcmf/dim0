@@ -15,7 +15,7 @@ import {app} from "@patchboard/jazz-schema";
 import type {canvasPatchOperationIdentity} from "../canvas-versioned-patch.ts";
 import type {canvasReparentIdentity} from "../canvas-reparent.ts";
 import type {canvasGroupIdentity} from "../canvas-group.ts";
-import type {textTableOperationIdentity} from "../typed-catalog.ts";
+import type {textTableOperationIdentity,textRowOperationIdentity} from "../typed-catalog.ts";
 import type {typedRecordOperationIdentity} from "../typed-record-patch.ts";
 import {
   authorizeProtectedMcpInvocation, GrantDrainPending, GrantOwnerError,
@@ -29,8 +29,8 @@ export type ProtectedMcpWriteLease=Readonly<{
 export type McpLeaseOperation=Readonly<{
   tool:"format_canvas_entity"|"create_note"|"write_note"|"write_document"|"create_folder"|"link_notes"|"group_canvas_entities"|"arrange_notes"|"move_canvas_entities"|"create_canvas_entity"|"update_canvas_entity"|
     "patch_canvas_entity"|"delete_canvas_entity"|"update_applet_state"|
-    "patch_typed_record"|"call-api-write";
-  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>|ReturnType<typeof canvasFormatIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>;
+    "patch_typed_record"|"add_text_row"|"call-api-write";
+  identity?:ReturnType<typeof canvasPatchOperationIdentity>|ReturnType<typeof canvasReparentIdentity>|ReturnType<typeof canvasGroupIdentity>|ReturnType<typeof canvasArrangeIdentity>|ReturnType<typeof canvasDocumentIdentity>|ReturnType<typeof canvasFormatIdentity>|ReturnType<typeof typedRecordOperationIdentity>|ReturnType<typeof textTableOperationIdentity>|ReturnType<typeof textRowOperationIdentity>;
 }>;
 function serialized<T>(db:DatabaseSync,action:()=>T):T {
   db.exec("BEGIN IMMEDIATE");
@@ -54,7 +54,7 @@ export function beginProtectedMcpWriteLease(
         throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
     }
     if(operation?.identity &&
-      (!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document","format_canvas_entity","patch_typed_record","call-api-write"].includes(operation.tool) ||
+      (!["patch_canvas_entity","move_canvas_entities","group_canvas_entities","arrange_notes","write_document","format_canvas_entity","patch_typed_record","add_text_row","call-api-write"].includes(operation.tool) ||
         operation.identity.tool!==operation.tool ||
         operation.identity.boardId!==grant.boardId))
       throw new Error("INVALID_SERVER_WRITE_OPERATION_IDENTITY");
@@ -84,7 +84,7 @@ export async function runReservedMcpWrite<T>(
   if(reply && typeof reply==="object" && "content" in reply && Array.isArray(reply.content)){
     const failure="isError" in reply && reply.isError;
     const diagnostic=failure && reply.content.length===1 ? String(reply.content[0]?.text??"") : "";
-    const knownFailure=/^(BOARD_ACCESS_DENIED|BOARD_WRITE_DENIED|INSUFFICIENT_SCOPE: board:write required|GRANT_ADMISSION_EXPIRED_OR_INVALID|REQUEST_ID_CONFLICT|VERSION_CONFLICT|SCHEMA_VERSION_CONFLICT|SERVICE_GUARD_DENIED|INVALID_FIELD|INVALID_ENTITY|USE_MOVE_CANVAS_ENTITIES|FOLDER_NOT_EMPTY|FOLDER_TYPE_IMMUTABLE|ENTITY_HAS_LINKS|BOARD_UNAVAILABLE|WRITE_REJECTED|CATALOG_INVALID_DEFINITION|CATALOG_REQUEST_ID_CONFLICT)$/.test(diagnostic);
+    const knownFailure=/^(BOARD_ACCESS_DENIED|BOARD_WRITE_DENIED|INSUFFICIENT_SCOPE: board:write required|GRANT_ADMISSION_EXPIRED_OR_INVALID|REQUEST_ID_CONFLICT|VERSION_CONFLICT|SCHEMA_VERSION_CONFLICT|SERVICE_GUARD_DENIED|INVALID_FIELD|INVALID_ENTITY|USE_MOVE_CANVAS_ENTITIES|FOLDER_NOT_EMPTY|FOLDER_TYPE_IMMUTABLE|ENTITY_HAS_LINKS|BOARD_UNAVAILABLE|WRITE_REJECTED|CATALOG_INVALID_DEFINITION|CATALOG_REQUEST_ID_CONFLICT|CATALOG_ROW_LIMIT_500)$/.test(diagnostic);
     if(!failure || knownFailure || diagnostic.startsWith("APPLET_SOURCE_INVALID: "))settleProtectedMcpWriteLease(db,lease);
   }
   return reply;

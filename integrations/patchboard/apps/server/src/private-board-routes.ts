@@ -348,6 +348,7 @@ export async function privateBoardRequest(
       const qa=typedRecordQaEnabled(), persistent=persistentTextCatalogEnabled();
       return json({
         tableCreate:role==="owner"&&(qa||persistent),
+        rowCreate:role==="owner"&&qa,
         patchMode:role==="viewer"?"none":qa?"qa":persistentNativeRowEditingEnabled()?"primary":"none",
         sharedView:qa||persistentFilteredSharingEnabled(),
         profile:qa?"qa-typed":persistent?"persistent-text":"disabled",

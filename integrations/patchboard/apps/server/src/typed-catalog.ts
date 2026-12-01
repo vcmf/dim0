@@ -139,7 +139,7 @@ export type AddTextRowInput=Readonly<{
   boardId:string;datasetId:string;actorId:string;requestId:string;
   schemaVersion:number;fieldId:string;value:string
 }>;
-export async function addTextRow(db:Db,input:AddTextRowInput){
+export function textRowOperationIdentity(input:AddTextRowInput){
   if(![input.boardId,input.datasetId,input.actorId,input.fieldId]
     .every(id=>uuid.test(id))||!req.test(input.requestId)||
     !Number.isSafeInteger(input.schemaVersion)||input.schemaVersion<1||
@@ -151,8 +151,18 @@ export async function addTextRow(db:Db,input:AddTextRowInput){
   const eventId=stableId("dim0:typed-row:event:v1",receiptId);
   const fp=fingerprint({boardId:input.boardId,datasetId:input.datasetId,
     fieldId:input.fieldId,value:input.value,schemaVersion:input.schemaVersion});
+  return {tool:"add_text_row" as const,boardId:input.boardId,datasetId:input.datasetId,
+    actorId:input.actorId,requestId:input.requestId,schemaVersion:input.schemaVersion,
+    fieldId:input.fieldId,recordId,receiptId,eventId,fingerprint:fp};
+}
+export async function addTextRow(db:Db,input:AddTextRowInput,
+  options:Readonly<{beforeWriteSubmit?:()=>void}>={}){
+  const op=textRowOperationIdentity(input);
+  const {recordId,receiptId,eventId,fingerprint:fp}=op;
+  options.beforeWriteSubmit?.();
   const tx=await db.serializableTransaction(async t=>{
     await owner(t,input.boardId,input.actorId);
+    options.beforeWriteSubmit?.();
     const dataset=await t.one(app.typedDatasets.where({id:input.datasetId}));
     if(!dataset||dataset.boardId!==input.boardId)
       throw new TypedRecordPermissionDenied();
@@ -167,6 +177,7 @@ export async function addTextRow(db:Db,input:AddTextRowInput){
       const event=await t.one(app.typedPatchEvents.where({id:eventId}));
       if(!existing||!event||event.receiptId!==receiptId)
         throw new TypedRecordRequestConflict();
+      options.beforeWriteSubmit?.();
       return {recordId,datasetId:input.datasetId,
         fieldId:input.fieldId,version:prior.committedVersion,
         schemaVersion:prior.schemaVersion,receiptId,eventId,
@@ -183,6 +194,7 @@ export async function addTextRow(db:Db,input:AddTextRowInput){
     // Guard the same bounded dataset scan used by saved-view query.
     const existing=await t.all(app.typedRecords.where({datasetId:input.datasetId}).limit(500));
     if(existing.length>=500)throw new TypedCatalogLimit();
+    options.beforeWriteSubmit?.();
     const cells={[input.fieldId]:input.value};
     t.insert(app.typedRecords,{
       boardId:input.boardId,datasetId:input.datasetId,
@@ -208,6 +220,8 @@ export async function addTextRow(db:Db,input:AddTextRowInput){
   try{await tx.wait({timeoutMs:10000});return tx.value;}
   catch(error){
     if(error instanceof PersistedWriteRejectedError){
+      await owner(db,input.boardId,input.actorId);
+      options.beforeWriteSubmit?.();
       const actual=await db.one(app.typedPatchReceipts.where({id:receiptId}),
         {tier:"remote"});
       if(actual&&actual.fingerprint===fp&&actual.recordId===recordId)

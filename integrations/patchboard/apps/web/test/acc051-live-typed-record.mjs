@@ -110,6 +110,7 @@ export async function proveAcc051LiveTypedRecord({
       assert.ok(tools.includes("write_note"));
       assert.ok(tools.includes("search_notes"));
       assert.ok(!tools.includes("patch_typed_record"));
+      assert.ok(!tools.includes("add_text_row"));
       const denied=await client.callTool({name:"patch_typed_record",arguments:body}).catch(e=>({rejected:String(e)}));
       assert.ok(denied.isError || denied.rejected);
       const read=await browserRead(ownerPage,boardId,ids.datasetId,ids.recordR);
@@ -156,9 +157,11 @@ export async function proveAcc051LiveTypedRecord({
     const viewerTools=(await viewerMcp.listTools()).tools.map(x=>x.name);
     const readOnlyTools=(await readerMcp.listTools()).tools.map(x=>x.name);
     assert.ok(editorTools.includes("patch_typed_record"));
+    assert.ok(editorTools.includes("add_text_row"));
+    assert.ok(!readOnlyTools.includes("add_text_row"));
     assert.ok(viewerTools.includes("patch_typed_record"),
       "writer scoped but current viewer role cannot use it");
-    assert.equal(editorTools.length,26);
+    assert.equal(editorTools.length,27);
     assert.ok(editorTools.includes("write_note"));
     assert.ok(editorTools.includes("search_notes"));
     assert.ok(!readOnlyTools.includes("patch_typed_record"),
@@ -300,7 +303,7 @@ export async function proveAcc051LiveTypedRecord({
     assert.equal(reserved.length,10);
     assert.deepEqual(reserved,settled);
     assert.equal(ledger.prepare("SELECT count(*) AS n FROM patchboard_mcp_write_lease WHERE tool_name='patch_typed_record'").get().n,0);
-    console.log("QA_TYPED_ENABLED_LEASES_PASS",JSON.stringify({tools:editorTools.length,writeTools:15,reserved:reserved.length,settled:settled.length,readOnlyDirectDenied:true}));
+    console.log("QA_TYPED_ENABLED_LEASES_PASS",JSON.stringify({tools:editorTools.length,writeTools:16,reserved:reserved.length,settled:settled.length,readOnlyDirectDenied:true}));
     // Jazz SQLite permits only one server authority at a time. Release
     // the disposable server before opening the authoritative audit reader.
     ledger.close();
