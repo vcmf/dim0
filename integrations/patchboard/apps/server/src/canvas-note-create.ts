@@ -26,9 +26,9 @@ export const writeNoteInput = z.object({
 
 export const createFolderInput = z.object(placement).strict();
 
-/** Use canonical native defaults and the existing transactional canvas insert. */
-function createTypedCanvasNode(db: Db, boardId: string, actorId: string,
-  input: z.infer<typeof createFolderInput> & { markdown?: string; note_type: keyof typeof templates }) {
+/** Pure canonical native payload builder, also used by atomic diagram creation. */
+export function buildTypedCanvasPayload(boardId: string,
+  input: z.infer<typeof createFolderInput> & { markdown?: string; note_type: keyof typeof templates }): CanvasPayload {
   const { id, title, markdown, note_type, x, y, parent_id } = input;
   const template = structuredClone(templates[note_type]);
   const payload = {
@@ -40,7 +40,12 @@ function createTypedCanvasNode(db: Db, boardId: string, actorId: string,
       ...(note_type === "slide" ? { slideName: { type: "text", text: title } } : {}) },
     ...(parent_id ? { parentId: parent_id } : {}),
   } satisfies CanvasPayload;
-  return createCanvasEntity(db, { boardId, actorId, kind: "node", payload });
+  return payload;
+}
+
+function createTypedCanvasNode(db: Db, boardId: string, actorId: string,
+  input: Parameters<typeof buildTypedCanvasPayload>[1]) {
+  return createCanvasEntity(db, { boardId, actorId, kind: "node", payload: buildTypedCanvasPayload(boardId,input) });
 }
 
 export async function createTypedCanvasNote(db: Db, boardId: string, actorId: string, input: unknown) {

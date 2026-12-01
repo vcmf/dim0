@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest"
+import { randomUUID } from "node:crypto"
 
 import {
   BULKY_RESULT_CHARS,
@@ -126,6 +127,34 @@ describe("buildModelMessages", () => {
     expect(buildModelMessages(msgs, meta, new Set())).toEqual(buildModelMessages(msgs, meta, new Set()))
   })
 
+  it("keeps all 500 canvas IDs and next_offset in valid bounded JSON",()=>{
+    const board_id=randomUUID(),ids=Array.from({length:500},()=>randomUUID())
+    const original:Extract<LlmMessage,{role:"tool"}>={role:"tool",toolCallId:"page",toolName:"list_canvas_entities",
+      content:JSON.stringify({board_id,next_offset:500,entities:ids.map(id=>({id,payload:{markdown:"x".repeat(100)}}))})}
+    const before=original.content
+    const [result]=tools(buildModelMessages([original],meta,new Set()))
+    const projected=JSON.parse(result.content)
+    expect(projected.entity_ids).toEqual(ids)
+    expect(projected.next_offset).toBe(500)
+    expect(projected.board_id).toBe(board_id)
+    expect(projected.projection).toBe("ids_only")
+    expect(result.content.length).toBeLessThanOrEqual(RESULT_CEILING_CHARS)
+    expect(original.content).toBe(before)
+  })
+  it("retains default page IDs across a complete six-page walk",()=>{
+    const board_id=randomUUID(),shown=new Set<string>()
+    const msgs:Extract<LlmMessage,{role:"tool"}>[]=[]
+    const ids=Array.from({length:501},()=>randomUUID())
+    for(let i=0;i<6;i++){
+      const entities=ids.slice(i*100,(i+1)*100).map(id=>({id,payload:{markdown:"x".repeat(80)}}))
+      msgs.push({role:"tool",toolCallId:"page-"+i,toolName:"list_canvas_entities",
+        content:JSON.stringify({board_id,next_offset:i===5?null:(i+1)*100,entities})})
+      buildModelMessages(msgs,meta,shown)
+    }
+    const pages=tools(buildModelMessages(msgs,meta,shown)).map(m=>JSON.parse(m.content))
+    expect(pages.flatMap(p=>p.entity_ids??p.entities.map((e:{id:string})=>e.id))).toEqual(ids)
+    expect(pages.at(-1).next_offset).toBeNull()
+  })
   it("passes non-tool messages through untouched", () => {
     const msgs: LlmMessage[] = [
       { role: "system", content: "sys" },

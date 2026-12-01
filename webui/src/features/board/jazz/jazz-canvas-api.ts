@@ -241,6 +241,18 @@ export function groupJazzCanvasEntities(boardId: string, input: {
   return jsonRequest("group entities", "/group", { method: "POST", data: { board_id: boardId, ...input } })
 }
 
+export type JazzAnswerDiagramCommand = {
+  request_id:string; kind:"Mapify"|"Schemify"; parent_id:string|null;
+  nodes:{id:string;title:string;markdown:string}[];
+  links:{id:string;source_id:string;target_id:string;label:string}[];
+}
+
+/** All nodes, links and layout plus receipt commit in one authorized Jazz transaction. */
+export function createJazzAnswerDiagram(boardId:string,command:JazzAnswerDiagramCommand) {
+  return jsonRequest<{receiptId:string;entities:{id:string;kind:"node"|"link";version:number;updatedBy:string}[];replayed:boolean}>(
+    "create answer diagram","/create-answer-diagram",{method:"POST",data:{board_id:boardId,...command}})
+}
+
 /** Preview or commit the shared versioned board layout. */
 export function arrangeJazzNotes(boardId: string, input: {
   entities: { entity_id: string; expected_version: number }[];

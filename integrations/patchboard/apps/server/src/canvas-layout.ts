@@ -52,7 +52,7 @@ function project(entity:CanvasEntity):Projection{
   return {id:entity.id,version:entity.version,updatedBy:entity.updatedBy,
     position:{x:g.x,y:g.y},bounds:{x:g.x+g.dx,y:g.y+g.dy,w:g.w,h:g.h}};
 }
-async function planLayout(rows:ReadonlyMap<string,CanvasEntity>,selected:CanvasEntity[],direction:Input["direction"],placement?:Input["placement"]){
+export async function planLayout(rows:ReadonlyMap<string,CanvasEntity>,selected:CanvasEntity[],direction:Input["direction"],placement?:Input["placement"]){
   const parent=selected[0]!.payload.parentId??null;
   if(selected.some(e=>e.kind!=="node"||(e.payload.parentId??null)!==parent))
     throw new CanvasInvalid("Arrange only nodes in the same folder");

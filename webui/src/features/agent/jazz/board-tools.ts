@@ -108,7 +108,7 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "list_canvas_entities",
-      description: "List authorized board entities in stable ID order. Continue with next_offset until null; concurrent writes can shift pages. Default 100, maximum 500 per page.",
+      description: "List authorized board entities in stable ID order. Continue with next_offset until null; concurrent writes can shift pages. Default 100, maximum 500 per page. Large pages may be presented as complete entity_ids with projection ids_only; use get_canvas_entity for full records.",
       parameters: z.object({ offset: z.number().int().nonnegative().safe().optional(), limit: z.number().int().min(1).max(500).optional() }).strict(),
       run: async ({ offset, limit }) => {
         checkScope()

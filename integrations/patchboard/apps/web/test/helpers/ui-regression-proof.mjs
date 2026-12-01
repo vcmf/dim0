@@ -1,16 +1,18 @@
 import assert from "node:assert/strict"
 import { randomUUID } from "node:crypto"
 import { expect } from "@playwright/test"
+import { safeException } from "./browser-diagnostics.mjs"
+import { navigateStyled } from "./styled-navigation.mjs"
 
 /** Exercise the restored Jazz UI against disposable, independently authenticated browser accounts. */
-export async function uiRegressionProof({owner,viewer,board,origin,authorize,connect,success,api,capture=async()=>{}}) {
+export async function uiRegressionProof({owner,viewer,board,origin,authorize,connect,success,api,diagnostics,capture=async()=>{}}) {
   const page=owner.page, other=viewer.page, results=[]
   const run=async(name,fn)=>{
-    try{await fn();results.push({name,status:"PASS"});console.log("UI_PASS",name);await capture(name,page)}
-    catch(e){results.push({name,status:"FAIL",detail:String(e.message).slice(0,350)});console.log("UI_FAIL",name,String(e.message).slice(0,350));await capture(name+"-FAIL",page).catch(()=>{})}
+    try{if(diagnostics)await diagnostics.step(page,name,null,fn);else await fn();results.push({name,status:"PASS"});console.log("UI_PASS",name);await capture(name,page)}
+    catch(e){const detail=safeException(e);results.push({name,status:"FAIL",detail});console.log("UI_FAIL",name,JSON.stringify(detail));await capture(name+"-FAIL",page).catch(()=>{})}
   }
   const go=async(p,id=board,root=null,sheet=null)=>{
-    await p.goto(origin+"/boards/"+id+(sheet?"/sheets/"+sheet:"")+(root?"?root_id="+root:""))
+    await navigateStyled(p,origin+"/boards/"+id+(sheet?"/sheets/"+sheet:"")+(root?"?root_id="+root:""))
     await expect(p.getByRole("navigation",{name:"Breadcrumb",exact:true})).toBeVisible({timeout:20000})
   }
   const client=await connect(await authorize(owner,board,"board:read board:write","UI regression rehearsal"))
@@ -45,7 +47,7 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
   await run("83-scroll-24-boards",async()=>{
     for(let i=0;i<24;i++){const r=await api(page,"boards",{title:"Sprint fixture "+String(i).padStart(2,"0")});assert.equal(r.status,201)}
     await page.setViewportSize({width:430,height:800})
-    await page.goto(origin+"/boards")
+    await navigateStyled(page,origin+"/boards")
     await expect(page.getByRole("button",{name:/Sprint fixture/})).toHaveCount(24,{timeout:15000})
     const scroller=page.locator("main.max-w-5xl").locator("..")
     const metrics=await scroller.evaluate(el=>({h:el.clientHeight,scroll:el.scrollHeight}))
@@ -59,16 +61,16 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
   })
   await run("84-local-and-jazz-catalogue",async()=>{
     await page.setViewportSize({width:1440,height:900})
-    await page.goto(origin+"/")
+    await navigateStyled(page,origin+"/")
     await expect(page.getByText("On this device",{exact:true})).toBeVisible()
     await page.getByRole("button",{name:"New Board",exact:true}).click()
     await expect(page).toHaveURL(/\/local\/[a-f0-9-]+/,{timeout:20000})
     const localPath=new URL(page.url()).pathname
-    await page.goto(origin+"/boards")
+    await navigateStyled(page,origin+"/boards")
     await expect(page.getByRole("button",{name:"Untitled board",exact:true})).toBeVisible()
     await page.getByRole("button",{name:"Untitled board",exact:true}).click()
     await expect(page).toHaveURL(origin+localPath)
-    await page.goto(origin+"/boards")
+    await navigateStyled(page,origin+"/boards")
     await page.getByRole("button",{name:/Persistent catalog rehearsal/}).click()
     await expect(page).toHaveURL(origin+"/boards/"+board)
   })
@@ -166,15 +168,56 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
     let previous=after
     const box=e=>({y:e.payload.properties.nodePosition.position.y,h:e.payload.properties.nodeSize.size.height})
     for(const [kind,count] of [["Mapify",before.length+4],["Schemify",before.length+7]]){
-      await action(kind).click()
-      await expect.poll(async()=> (await call("list_canvas_entities",{limit:500})).entities.length,{timeout:20000}).toBe(count)
-      await expect(action(kind)).toBeEnabled({timeout:20000})
+      // Each action: fail before submission, lose the committed response, reload
+      // (without a configured model), then replay the identical pending command.
+      const pattern="**/patchboard-private/api/canvas/create-answer-diagram"
+      const commands=[],receipts=[],failures=[]
+      const modelCalls=providerCalls
+      const intercept=async route=>{
+        try{
+          commands.push(route.request().postDataJSON())
+          if(commands.length===1){await route.abort("failed");return}
+          const response=await route.fetch()
+          assert.equal(response.status(),200)
+          receipts.push(await response.json())
+          if(commands.length===2)await route.abort("failed")
+          else await route.fulfill({response})
+        }catch(error){failures.push(safeException(error));await route.abort().catch(()=>{})}
+      }
+      await page.route(pattern,intercept)
+      try{
+        await action(kind).click()
+        await expect(page.getByText("Diagram not confirmed. Retry this action in the original folder.",{exact:true})).toBeVisible({timeout:20000})
+        assert.equal(commands.length,1)
+        assert.equal((await call("list_canvas_entities",{limit:500})).entities.length,previous.length)
+        await expect(action(kind)).toBeEnabled()
+        await action(kind).click()
+        await expect.poll(()=>receipts.length,{timeout:20000}).toBe(1)
+        await expect(action(kind)).toBeEnabled({timeout:20000})
+        assert.deepEqual(commands[0],commands[1])
+        assert.equal(receipts[0].replayed,false)
+        assert.equal((await call("list_canvas_entities",{limit:500})).entities.length,count)
+        // Pending plan is available after reload even though provider settings are not.
+        await go(page,board,folderB)
+        await expect(action(kind)).toBeEnabled({timeout:20000})
+        await action(kind).click()
+        await expect.poll(()=>receipts.length,{timeout:20000}).toBe(2)
+        await expect(page.getByText("Answer added to board",{exact:true})).toBeVisible({timeout:20000})
+        assert.deepEqual(failures,[])
+        assert.deepEqual(commands[1],commands[2])
+        assert.deepEqual(receipts[1],{...receipts[0],replayed:true})
+        assert.equal(providerCalls,modelCalls+1,"No additional planner call for either retry")
+        assert.equal(await page.evaluate(()=>Object.keys(sessionStorage).filter(k=>k.startsWith("jazz-answer-diagram:v1:")).length),0)
+      }finally{await page.unroute(pattern,intercept)}
       const now=(await call("list_canvas_entities",{limit:500})).entities
+      assert.equal(now.length,count)
       const fresh=now.filter(e=>e.kind==="node"&&!previous.some(p=>p.id===e.id))
       const old=previous.filter(e=>e.kind==="node"&&e.payload.parentId===folderB)
       assert.equal(fresh.length,2)
       assert.ok(Math.min(...fresh.map(e=>box(e).y))>=Math.max(...old.map(e=>box(e).y+box(e).h))+80-1e-6,"New layout must sit below existing content")
       previous=now
+      console.log("DIAGRAM_RETRY_PASS",kind,"abort, lost response, reload, exact replay")
+      if(kind==="Mapify"){await openSettings();await page.getByRole("button",{name:"Done",exact:true}).click()}
     }
     const created=(await call("list_canvas_entities",{limit:500})).entities.filter(e=>!before.some(b=>b.id===e.id))
     assert.equal(created.filter(e=>e.kind==="link").length,2)
@@ -225,7 +268,7 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
     await go(other)
     const removed=await api(page,"members/remove",{board_id:board,user_id:viewer.identity.accountId})
     assert.equal(removed.status,200)
-    await other.goto(origin+"/boards")
+    await navigateStyled(other,origin+"/boards")
     await expect(other.getByRole("button",{name:"Create board",exact:true})).toBeVisible()
     await expect(other.getByRole("button",{name:/Persistent catalog rehearsal/})).toHaveCount(0)
     await other.getByRole("button",{name:"Toggle Sidebar",exact:true}).click()
@@ -241,7 +284,7 @@ export async function uiRegressionProof({owner,viewer,board,origin,authorize,con
     })
     assert.equal(changed,200)
     await page.setViewportSize({width:430,height:800})
-    await page.goto(origin+"/boards/"+board+"?root_id="+folderB)
+    await navigateStyled(page,origin+"/boards/"+board+"?root_id="+folderB)
     await page.getByRole("button",{name:"Настройки модели",exact:true}).click()
     for(const name of ["Общие","Веб-поиск","Интерпретатор кода","Документы","Провайдеры моделей"]){
       await page.getByRole("button",{name,exact:true}).click()

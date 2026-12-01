@@ -14,9 +14,8 @@ export const createLinkInput = z.object({
   source_arrowhead: arrowhead.optional(), target_arrowhead: arrowhead.optional(),
 }).strict();
 
-/** Use canonical native link defaults; renderer attaches unspecified ends at node centers. */
-export async function createCanvasLink(db: Db, boardId: string, actorId: string, input: z.infer<typeof createLinkInput>,
-  options:{beforeWriteSubmit?:()=>void}={}) {
+/** Pure canonical native link defaults; renderer attaches unspecified ends at node centers. */
+export function buildCanvasLinkPayload(boardId: string, input: z.infer<typeof createLinkInput>): CanvasPayload {
   const { id, source_id, target_id, anchors, parent_id, label, path_style, source_arrowhead, target_arrowhead } = createLinkInput.parse(input);
   if(anchors?(source_id!==undefined||target_id!==undefined):(!source_id||!target_id))
     throw new CanvasInvalid("Supply both attached node IDs or explicit anchors, not both");
@@ -39,5 +38,10 @@ export async function createCanvasLink(db: Db, boardId: string, actorId: string,
       targetArrowhead: target_arrowhead ?? template.style.targetArrowhead,
     },
   } satisfies CanvasPayload;
-  return createCanvasEntity(db, { boardId, actorId, kind: "link", payload, inferLinkParent: true, ...options });
+  return payload;
+}
+
+export async function createCanvasLink(db: Db, boardId: string, actorId: string, input: z.infer<typeof createLinkInput>,
+  options:{beforeWriteSubmit?:()=>void}={}) {
+  return createCanvasEntity(db, { boardId, actorId, kind: "link", payload: buildCanvasLinkPayload(boardId,input), inferLinkParent: true, ...options });
 }

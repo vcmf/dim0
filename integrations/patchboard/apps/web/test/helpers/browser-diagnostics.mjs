@@ -17,25 +17,42 @@ export function safeRequestPath(value){
 }
 
 /** Preserve Playwright actionability messages, not DOM attributes or supplied values. */
+const redactDiagnosticLine=line=>/\b(?:request body|response body|postData|authorization|cookie|credentials?|password|token|secret|challenge|assertion)\s*[:=]/i.test(line)?"[redacted diagnostic line]":line
+    .replace(/<[^>]*>.*?<\/[^>]+>/g,"[element]")
+    .replace(/<[^>]*>/g,"[element]")
+    .replace(/https?:\/\/[^\s"'<>]+/g,"[url]")
+    .replace(/(["'\x60])(?:\\.|(?!\1).)*?\1/g,"[value]")
+    .replace(/(?:authorization|cookie|credential|password|token|secret|challenge|assertion|postData|request body|response body)\s*[:=].*/gi,"[redacted]")
+    .replace(/\bBearer\s+[^\s,;]+/gi,"Bearer [redacted]")
+    .replace(/\?[^\s]+/g,"[query]")
+    .replace(/[A-Za-z0-9_=-]{16,}/g,"[redacted]");
+
 export function safeCallLog(error){
   const raw=String(error?.message??"").replace(/\x1b\[[0-9;]*m/g,"");
   const lines=raw.split("\n");
   const call=lines.findIndex(line=>line.trim()==="Call log:");
   const first=/^(?:locator|page|expect)\.[\w.]+: Timeout \d+ms exceeded\.?$/.test(lines[0])
     ?lines[0]:"Browser interaction failed";
-  const redact=line=>/\b(?:request body|postData|authorization|cookie|credentials?|password|token|secret|challenge|assertion)\s*[:=]/i.test(line)?"[redacted diagnostic line]":line
-    .replace(/<[^>]*>.*?<\/[^>]+>/g,"[element]")
-    .replace(/<[^>]*>/g,"[element]")
-    .replace(/https?:\/\/[^\s"'<>]+/g,"[url]")
-    .replace(/(["'\x60])(?:\\.|(?!\1).)*?\1/g,"[value]")
-    .replace(/(?:authorization|cookie|credential|password|token|secret|challenge|assertion|postData|request body)\s*[:=].*/gi,"[redacted]")
-    .replace(/\?[^\s]+/g,"[query]")
-    .replace(/[A-Za-z0-9_=-]{16,}/g,"[redacted]");
-  return [first,...(call<0?[]:lines.slice(call).map(redact))].join("\n");
+
+  return [first,...(call<0?[]:lines.slice(call).map(redactDiagnosticLine))].join("\n");
+}
+
+/** Preserve the original setup failure type and bounded sanitized message/frames.
+ * Frames carry source locations only; no raw stack values or request data.
+ */
+export function safeException(error){
+  const message=String(error?.message??"").replace(/\x1b\[[0-9;]*m/g,"").split("\n").slice(0,8)
+    .map(redactDiagnosticLine).join("\n").slice(0,1200);
+  const stack=String(error?.stack??"").split("\n").flatMap(line=>{
+    if(!/^\s*at /.test(line))return [];
+    const match=line.match(/([\w.-]+\.(?:mjs|cjs|js|ts)):(\d+):(\d+)\)?$/);
+    return match?[match[1]+":"+match[2]+":"+match[3]]:[];
+  }).slice(0,12);
+  return {type:safeErrorName(error),message,stack};
 }
 
 const screenshotMask="input, textarea, a[href], [contenteditable=true], pre, code";
-const safeErrorName=error=>["TimeoutError","AssertionError","Error"].includes(error?.name)?error.name:"Error";
+const safeErrorName=error=>["TimeoutError","AssertionError","Error","TypeError","RangeError","ReferenceError","SyntaxError","ZodError","WriteWaitTimeoutError","PersistedWriteRejectedError"].includes(error?.name)?error.name:"Error";
 
 /** A bounded per-run request history and per-interaction failure evidence. */
 export async function createBrowserDiagnostics(directory){
@@ -78,7 +95,7 @@ export async function createBrowserDiagnostics(directory){
   async function capture(page,label,control,error){
     const id=String(++sequence).padStart(3,"0")+"-failure";
     const diagnostic={step:label,role:pages.get(page)??"unknown",error:safeErrorName(error),
-      callLog:safeCallLog(error),page:safeRequestPath(page.url()),at:new Date().toISOString(),
+      exception:safeException(error),callLog:safeCallLog(error),page:safeRequestPath(page.url()),at:new Date().toISOString(),
       control:control?{visible:null,enabled:null}:null,requests:history.map(x=>({...x,elapsedMs:x.durationMs??Math.max(0,Date.now()-Date.parse(x.startedAt))})),screenshot:null};
     if(control){
       diagnostic.control.visible=await control.isVisible().catch(()=>null);
@@ -125,7 +142,7 @@ export async function createBrowserDiagnostics(directory){
   async function failure(label,error){
     if(error&&typeof error==="object"&&seen.has(error))return;
     if(!pages.size){
-      await write("startup-failure",{step:label,error:safeErrorName(error),callLog:safeCallLog(error)});
+      await write("startup-failure",{step:label,error:safeErrorName(error),exception:safeException(error),callLog:safeCallLog(error)});
       return;
     }
     for(const page of pages.keys())await capture(page,label,null,error).catch(()=>console.error("BROWSER_DIAGNOSTIC_CAPTURE_FAILED",label));
