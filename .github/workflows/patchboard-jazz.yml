@@ -6,6 +6,9 @@ on:
       - 'integrations/patchboard/**'
       - 'webui/src/features/board/harness/node-types/sheet/**'
       - 'webui/src/features/board/data/**'
+      - 'webui/src/features/agent/**'
+      - 'webui/src/features/board/jazz/**'
+      - 'webui/src/features/board/components/board-view.tsx'
       - '.github/workflows/patchboard-jazz.yml'
   push:
     branches: [main]
@@ -13,6 +16,9 @@ on:
       - 'integrations/patchboard/**'
       - 'webui/src/features/board/harness/node-types/sheet/**'
       - 'webui/src/features/board/data/**'
+      - 'webui/src/features/agent/**'
+      - 'webui/src/features/board/jazz/**'
+      - 'webui/src/features/board/components/board-view.tsx'
       - '.github/workflows/patchboard-jazz.yml'
 
 permissions:

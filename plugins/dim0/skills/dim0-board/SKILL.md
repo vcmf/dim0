@@ -13,6 +13,10 @@ account holder sign into **their own** Dim0 browser profile, redeem a board
 invite, and reconnect/approve it. Do not try guessed board IDs or ask for
 access tokens. Read `read_board` for board data and
 `list_canvas_entities` for visible cards, links and applets.
+To find a note by title, body or ID across folders, call `search_notes` with
+the authorized board ID and a query. Continue with the returned `next_offset`
+until it is null, including after an empty page. Read the selected entity
+before editing. Concurrent insertions or deletions can shift search pages.
 
 ## Create a canvas card
 

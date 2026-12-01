@@ -2,7 +2,7 @@ import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/ren
 import { z } from "zod"
 import { defineTool } from "../engine/types"
 import { createDefaultNote } from "@/features/board/types/note"
-import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, patchJazzCanvasLabel } from "@/features/board/jazz/jazz-canvas-api"
+import { createJazzCanvasEntity, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasLabel } from "@/features/board/jazz/jazz-canvas-api"
 
 
 const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)
@@ -11,6 +11,15 @@ const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){
 /** Bind the turn to one verified board/layer. Every write awaits a server commit. */
 export function jazzBoardTools(boardId: string, rootId: string | null, writable: boolean, checkScope: () => void) {
   const reads = [
+    defineTool({
+      name: "search_notes",
+      description: "Search note title, body or ID across folders. Continue with next_offset, even after an empty page, until null. Concurrent insertions/deletions can shift pages.",
+      parameters: z.object({ query: z.string().trim().min(1).max(200), offset: z.number().int().nonnegative().optional() }).strict(),
+      run: async ({ query, offset }) => {
+        checkScope()
+        return searchJazzCanvasNotes(boardId, query, offset)
+      },
+    }),
     defineTool({
       name: "get_applet_state",
       description: "Read a shared applet's runtime JSON and state version. The canvas entity has a separate version.",
