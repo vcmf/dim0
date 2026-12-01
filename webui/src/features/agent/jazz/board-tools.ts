@@ -1,7 +1,8 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
+import {writeArtifactInput,connectorAnchorsInput,imageReferenceInput,inkStrokeInput} from "./artifact-tool-schemas"
 import { defineTool } from "../engine/types"
-import { formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { createJazzArtifact, formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
@@ -33,6 +34,7 @@ export const canvasFormatPatch=z.object({
   position:point.optional(),size:size.optional(),style:formatStyle.optional(),
   z_index:z.number().int().safe().optional(),pinned:z.boolean().optional(),
   link_label:z.string().max(2000).optional(),slide_name:z.string().max(2000).optional(),
+  image_reference:imageReferenceInput.optional(),ink_stroke:inkStrokeInput.optional(),connector_anchors:connectorAnchorsInput.optional(),
   endpoints:z.object({source_id:entityId,target_id:entityId}).strict().optional(),
 }).strict().refine(value=>Object.keys(value).length>0,"Provide at least one formatting field");
 export const formatCanvasInput=z.object({
@@ -130,7 +132,7 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   return [...reads,
     defineTool({
       name:"format_canvas_entity",
-      description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves content, groups and state. Read current version, use stable request_id, reconnects at node centers.",
+      description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves content, groups and state. Read current version, use stable request_id, Use endpoints for node centers or connector_anchors for free points/local offsets/control point; image_reference replaces an image reference, ink_stroke replaces normalized ink geometry.",
       parameters:formatCanvasInput,
       run:async input=>{
         checkScope()
@@ -181,16 +183,25 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
       },
     }),
     defineTool({
+      name:"write_canvas_artifact",
+      description:"Create an image reference or pressure-aware ink node with a fresh UUID and title. Supply approved HTTPS or small raster data URL; no upload or server fetch. Ink accepts world samples and stroke size. Omit parent_id for the working folder. Read UUID before retrying uncertain creation.",
+      parameters:writeArtifactInput,
+      run:async({parent_id,...input})=>{
+        checkScope()
+        return createJazzArtifact(boardId,{...input,parent_id:parent_id===undefined?workingFolder:parent_id})
+      },
+    }),
+    defineTool({
       name: "link_notes",
-      description: "Connect two existing nodes in the same folder using a fresh UUID. Optional label, path style and arrowheads. Read that ID before retrying an uncertain creation.",
-      parameters: z.object({ id: entityId, source_id: entityId, target_id: entityId, label: z.string().max(2000).optional(),
+      description: "Connect two same-folder node IDs or explicit anchors (free world points or node-local offsets), optional control_point and parent_id for free connectors. Use a fresh UUID. Optional label, path style and arrowheads. Read that ID before retrying an uncertain creation.",
+      parameters: z.object({ id: entityId, source_id: entityId.optional(), target_id: entityId.optional(), anchors:connectorAnchorsInput.optional(),parent_id:entityId.nullable().optional(), label: z.string().max(2000).optional(),
         path_style: z.enum(["bezier", "straight", "polyline"]).optional(),
         source_arrowhead: z.enum(["none", "arrow", "barb", "arrow-filled"]).optional(),
         target_arrowhead: z.enum(["none", "arrow", "barb", "arrow-filled"]).optional(),
       }).strict(),
       run: async input => {
         checkScope()
-        return createJazzLink(boardId, input)
+        return createJazzLink(boardId,input.parent_id===undefined&&input.anchors&&"world_point" in input.anchors.source&&"world_point" in input.anchors.target?{...input,parent_id:workingFolder}:input)
       },
     }),
     defineTool({

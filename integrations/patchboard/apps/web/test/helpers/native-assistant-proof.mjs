@@ -20,7 +20,7 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
     ["update_applet_state", {note_id:applet,expected_version:0,value:{count:7}}],
     ["search_notes",{query:"paired test"}],
   ]
-  const peers = {format_canvas_entity:"format_canvas_entity",doc_search:"doc_search",write_document:"write_document",learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
+  const peers = {write_canvas_artifact:"write_canvas_artifact",format_canvas_entity:"format_canvas_entity",doc_search:"doc_search",write_document:"write_document",learn_generate_applet:"learn_generate_applet",learn_generate_diagram:"learn_generate_diagram",arrange_notes:"arrange_notes",group_canvas_entities:"group_canvas_entities",link_notes:"link_notes",delete_canvas_entity:"delete_canvas_entity",move_canvas_entities:"move_canvas_entities",create_folder:"create_folder",navigate:"navigate",search_notes:"search_notes",get_applet_state:"get_applet_state",update_applet_state:"update_applet_state",list_canvas_entities:"list_canvas_entities",get_canvas_entity:"get_canvas_entity",write_note:"write_note",edit_note:"patch_canvas_entity"}
   // Check BOTH discovered inventories. Explicitly track legacy/raw operations;
   // an unexpected new MCP tool must acquire a native peer or a reviewed boundary.
   const mappedContextMcp = ["list_boards"]
@@ -759,5 +759,51 @@ export async function nativeAssistantProof({ board, owner, viewer, origin, autho
   await expect(page.getByRole("log")).toContainText("Typed format parity complete.",{timeout:30000})
   assert.equal(formatTurn,5)
   console.log("NATIVE_FORMAT_PARITY_PASS",JSON.stringify({boardDiscoveryMapped:true,slideFrame:true,slideVersion:2,version:3,exactReadback:true,replay:true,staleDenied:true,unrelatedContentPreserved:true}))
+  const pixel="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jDKsAAAAASUVORK5CYII="
+  const imageId=randomUUID(),inkId=randomUUID(),anchorId=randomUUID()
+  const stroke={samples:[{x:2100,y:1800,pressure:0.4},{x:2140,y:1840,pressure:0.8},{x:2180,y:1800,pressure:0.6}],size:5}
+  const artifactCases=[
+    {label:"Image",id:imageId,tool:"write_canvas_artifact",args:{id:imageId,title:"Image parity",artifact:{type:"image",image:{url:pixel,caption:"Before"},position:{x:1900,y:1800},size:{width:120,height:120}}},
+      patch:{image_reference:{url:pixel,caption:"After"}},check:(record)=>assert.equal(record.payload.properties.imageUrl.image.caption,"After")},
+    {label:"Ink",id:inkId,tool:"write_canvas_artifact",args:{id:inkId,title:"Ink parity",artifact:{type:"ink",stroke,stroke_color:"#2468ac"}},
+      patch:{ink_stroke:{...stroke,size:8}},check:(record)=>assert.equal(record.payload.properties.inkData.size,8)},
+    {label:"Anchor",id:anchorId,tool:"link_notes",args:{id:anchorId,label:"Anchor parity",anchors:{source:{world_point:{x:2000,y:1600}},target:{node_id:imageId,local_offset:{x:12,y:15}},control_point:{x:2010,y:1700}}},
+      patch:{connector_anchors:{source:{node_id:imageId,local_offset:{x:25,y:30}},target:{world_point:{x:2200,y:1600}},control_point:null}},
+      check:(record)=>{assert.equal(record.payload.source,imageId);assert.equal(record.payload.target,"");assert.deepEqual(record.payload.properties.startPoint.position,{x:25,y:30});assert.equal(record.payload.properties.startPoint.isLocalOffset,true);assert.equal(record.payload.properties.endPoint.isLocalOffset,false);assert.equal(record.payload.properties.edgeControlPoint.position,undefined)}}
+  ]
+  for(const entry of artifactCases){
+    let turn=0,committed
+    await page.unroute("https://api.openai.com/v1/chat/completions")
+    await page.route("https://api.openai.com/v1/chat/completions",async route=>{
+      const model=route.request().postDataJSON()
+      let delta
+      if(turn===0){
+        delta={tool_calls:[{index:0,id:"artifact-create",type:"function",function:{name:entry.tool,arguments:JSON.stringify(entry.args)}}]}
+      }else if(turn===1){
+        const created=JSON.parse(model.messages.at(-1).content)
+        assert.equal(created.id,entry.id);assert.equal(created.version,1)
+        assert.deepEqual(created,await call("get_canvas_entity",{entity_id:entry.id}))
+        const update={entity_id:entry.id,expected_version:1,request_id:randomUUID(),patch:entry.patch}
+        const receipt=await call("format_canvas_entity",update)
+        assert.equal(receipt.entities[0].version,2)
+        assert.deepEqual(await call("format_canvas_entity",update),{...receipt,replayed:true})
+        committed=await call("get_canvas_entity",{entity_id:entry.id})
+        entry.check(committed)
+        delta={tool_calls:[{index:0,id:"artifact-read",type:"function",function:{name:"get_canvas_entity",arguments:JSON.stringify({entity_id:entry.id})}}]}
+      }else if(turn===2){
+        assert.deepEqual(JSON.parse(model.messages.at(-1).content),committed)
+        delta={content:entry.label+" artifact parity complete."}
+      }else throw new Error("Unexpected artifact model turn")
+      turn++
+      await route.fulfill({contentType:"text/event-stream",body:"data: "+JSON.stringify({choices:[{delta}]})+"\n\ndata: [DONE]\n\n"})
+    })
+    await page.getByLabel("Ask this board").fill("Create and inspect "+entry.label)
+    await page.getByRole("button",{name:"Send",exact:true}).click()
+    await expect(page.getByRole("log")).toContainText(entry.label+" artifact parity complete.",{timeout:30000})
+    assert.equal(turn,3)
+    const independent=await api(viewer.page,"canvas/entity?board_id="+board+"&entity_id="+entry.id)
+    assert.equal(independent.status,200);assert.deepEqual(independent.body,committed)
+  }
+  console.log("NATIVE_ARTIFACT_PARITY_PASS",JSON.stringify({image:true,ink:true,anchors:true,exactReadback:true,independentViewer:true,replay:true,version:2}))
   console.log("NATIVE_ASSISTANT_PARITY_PASS",JSON.stringify({tools:Object.keys(peers).sort(),version:3}))
 }

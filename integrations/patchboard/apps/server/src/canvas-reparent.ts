@@ -84,10 +84,12 @@ function validateLinks(rows: ReadonlyMap<string, CanvasEntity>, selected: Readon
     const sourceKey = typeof source === "string" && canvasEntityIdPattern.test(source) ? jazzCanvasStorageId(source) : null;
     const targetKey = typeof target === "string" && canvasEntityIdPattern.test(target) ? jazzCanvasStorageId(target) : null;
     if (!selected.has(key) && !(sourceKey && selected.has(sourceKey)) && !(targetKey && selected.has(targetKey))) continue;
-    const a = sourceKey && rows.get(sourceKey), b = targetKey && rows.get(targetKey);
-    if (!a || !b || a.kind !== "node" || b.kind !== "node" ||
-        parentKey(a) !== parentKey(b) || parentKey(a) !== parentKey(link))
-      throw new CanvasInvalid("Move connected endpoints and their links together, or remove the connections first");
+    for(const [id,key] of [[source,sourceKey],[target,targetKey]] as const){
+      if(id==="")continue; // Native free endpoints are coordinates, not node references.
+      const endpoint=key&&rows.get(key);
+      if(!endpoint||endpoint.kind!=="node"||parentKey(endpoint)!==parentKey(link))
+        throw new CanvasInvalid("Move connected endpoints and their links together, or remove the connections first");
+    }
   }
 }
 

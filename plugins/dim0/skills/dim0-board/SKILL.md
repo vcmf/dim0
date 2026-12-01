@@ -181,3 +181,27 @@ request_id per user action and retain it for an identical retry. On an
 uncertain outcome, retry only with that same payload and ID. On a conflict
 or denial, report it. On success return datasetId, fieldId and defaultViewId.
 A request to create a table must never fall back to creating a canvas card.
+
+## Images, freehand ink and explicit connector anchors
+
+If advertised, use `write_canvas_artifact` with the authorized board ID, fresh
+entity UUID, title, optional parent_id and artifact. Image artifact: type image,
+image {url, caption?}, position {x,y}, size {width,height}. Supply only a user-approved
+HTTPS reference or a small raster data URL. Do not invent URLs, upload bytes or
+send credentials. Ink artifact: type ink, stroke {samples:[{x,y,pressure}],size,
+thinning?,smoothing?,streamline?}, optional stroke_color and opacity. Geometry
+is normalized by the native canvas engine. Read the original UUID before retrying
+an uncertain create.
+
+For an existing image or ink node, read the current entity and use
+`format_canvas_entity` with expected_version, stable request_id and
+patch.image_reference or patch.ink_stroke respectively. Omit caption to preserve
+it; null clears it. An ink stroke replacement determines its position and size.
+
+For precise connectors, link_notes accepts anchors {source,target,control_point?}
+instead of source_id/target_id. Each endpoint is {node_id,local_offset?} or
+{world_point:{x,y}}. Use parent_id for a free connector in a folder; attached
+endpoints must belong to the same folder. Update through
+format_canvas_entity.patch.connector_anchors using the same structure.
+Omit control_point to retain the curve midpoint, or set it to null to reset.
+Never bypass a stale version, folder or board denial with a raw mutation.

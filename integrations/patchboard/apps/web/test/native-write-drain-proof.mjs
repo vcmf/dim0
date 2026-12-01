@@ -274,6 +274,7 @@ try {
   try{
     for(const [name,args] of [
       ["create_note",{...base,text:"Independent B receipt",request_id:randomUUID()}],
+      ["write_canvas_artifact",{...base,id:randomUUID(),title:"Lease ink",artifact:{type:"ink",stroke:{samples:[{x:0,y:0,pressure:0.5},{x:20,y:20,pressure:0.5}],size:5}}}],
       ["write_document",{...base,id:docId,expected_version:0,request_id:randomUUID(),title:"Lease document",markdown:"Lease fixture",pages:1,x:0,y:0}],
       ["write_note",{...base,id:typedNoteId,title:"Typed note",markdown:"Lease fixture",note_type:"sheet",x:0,y:0}],
       ["create_folder",{...base,id:folderId,title:"Folder lease fixture",x:0,y:0}],

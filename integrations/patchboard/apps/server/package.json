@@ -13,6 +13,7 @@
     "@better-auth/mcp": "1.7.1",
     "@better-auth/oauth-provider": "1.7.1",
     "@better-auth/passkey": "1.7.1",
+    "@canvas-harness/core": "0.2.1",
     "@dagrejs/dagre": "1.1.8",
     "@modelcontextprotocol/sdk": "1.29.0",
     "@orama/orama": "3.1.18",
