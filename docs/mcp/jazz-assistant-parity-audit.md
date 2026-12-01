@@ -115,3 +115,8 @@ Generic replacement cannot alter a parent or convert a folder to/from another no
 ### Ninth increment: typed connections (#52/#57)
 
 `link_notes` creates a directed attached connection with a caller-chosen UUID, canonical native link defaults, optional label, path and arrowheads. The existing renderer resolves unspecified offsets to node centers. The server transaction infers the common parent from both endpoints; raw attached link create/update also checks endpoint existence, board and layer. Existing free-point links retain their empty-string endpoint format. Connected nodes cannot be deleted until their incident links are removed (ENTITY_HAS_LINKS). Native chat and OAuth MCP share the same command, and paired browser acceptance checks native-created and MCP-created connection records, cross-layer rejection and independent Viewer readback after reload.
+
+
+### Tenth increment: typed group and ungroup (#52/#57)
+
+`group_canvas_entities` changes the existing `style.groupIds` arrays for an explicit, same-layer selection of up to 100 versioned nodes or links. Group mode requires at least two targets; ungroup removes only the named membership and preserves every other group, position, content and runtime state. No new group record or folder move is implied. Actor-scoped batch receipts replay identical commands, and protected MCP leases reconcile against the committed receipt. Reparent now rejects splitting an affected group across layers; move the whole group or ungroup first. The paired fixture groups two existing links through native chat, replays via MCP, ungroups through MCP and reads back from chat and an independent Viewer.

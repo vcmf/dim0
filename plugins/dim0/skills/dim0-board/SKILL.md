@@ -55,6 +55,15 @@ and preserves content, geometry and applet state. Reuse an identical request
 ID only for an identical retry. On conflict, re-read; never replay a stale move
 under a new request ID without considering intervening edits.
 
+## Group and ungroup canvas entities
+
+Use `group_canvas_entities` with `board_id`, current `entities` (ID and
+expected version), `mode` (group or ungroup), a stable `group_id` and
+`request_id`. Choose a new UUID for a new group. Group at least two entities
+in one folder; ungroup selected members without altering other memberships.
+Grouping changes style.groupIds, not coordinates or folder hierarchy.
+Move an entire group together or ungroup before splitting layers.
+
 ## Connect two nodes
 
 Use `link_notes` with `board_id`, a fresh UUID `id`, `source_id`, `target_id`,

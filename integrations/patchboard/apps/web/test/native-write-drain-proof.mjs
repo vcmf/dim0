@@ -278,6 +278,7 @@ try {
       ["create_folder",{...base,id:randomUUID(),title:"Folder lease fixture",x:0,y:0}],
       ["create_canvas_entity",{...base,kind:"node",payload:payload(boardB,appletId,1,"one",style)}],
       ["link_notes",{...base,id:linkId,source_id:appletId,target_id:appletId}],
+      ["group_canvas_entities",{...base,entities:[{entity_id:appletId,expected_version:1}],mode:"ungroup",group_id:randomUUID(),request_id:randomUUID()}],
       ["delete_canvas_entity",{...base,entity_id:linkId,expected_version:1}],
       ["move_canvas_entities",{...base,entities:[{entity_id:appletId,expected_version:1}],parent_id:null,request_id:randomUUID()}],
       ["update_canvas_entity",{...base,entity_id:appletId,expected_version:1,payload:payload(boardB,appletId,2,"two",style)}],

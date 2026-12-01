@@ -9,6 +9,7 @@ import {
   type CanvasEntity, type CanvasPayload,
 } from "./canvas-entity-service.ts";
 import { uuidFromHash, CanvasPatchRequestConflict, CanvasPatchCommitUnknown } from "./canvas-versioned-patch.ts";
+import { canvasGroupIds } from "./canvas-group.ts";
 
 const entityId = z.string().regex(canvasEntityIdPattern);
 export const moveCanvasInput = z.object({
@@ -148,6 +149,15 @@ export async function moveCanvasEntities(db: Db, boardId: string, actorId: strin
     }
     validateTree(rows, selected);
     validateLinks(rows, selected);
+    // Membership is layer-local. Move every member of an affected group
+    // together, or explicitly ungroup before moving part of it.
+    const groups = new Map<string, string | null>();
+    for (const entity of changed.values())
+      for (const group of canvasGroupIds(entity)) groups.set(group, parentKey(entity));
+    for (const entity of rows.values())
+      for (const group of canvasGroupIds(entity))
+        if (groups.has(group) && groups.get(group) !== parentKey(entity))
+          throw new CanvasInvalid("Move all group members together or ungroup first");
     options.beforeWriteSubmit?.();
     for (const [key, entity] of changed)
       tx.update(app.canvasEntities, key, { payload: entity.payload, version: entity.version, updatedBy: actorId });
