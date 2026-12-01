@@ -17,6 +17,14 @@ const asString = (value: unknown): string => (typeof value === "string" ? value 
 
 /** Human-facing copy + preview for a pending off-board tool request. */
 const describe = (req: ToolConfirmRequest): { title: string; hint: string; preview: string; Icon: typeof GlobeIcon } => {
+  if (req.name === "delete_canvas_entity") {
+    return {
+      title: "Delete this board entity?",
+      hint: "This removes the shared entity. A nonempty folder must be emptied first.",
+      preview: asString(req.args.entity_id),
+      Icon: GlobeIcon,
+    }
+  }
   if (req.name === "fetch") {
     return {
       title: "Allow the assistant to fetch a web page?",
@@ -77,7 +85,7 @@ export const ToolConfirmDialog = () => {
           {/* "Allow once" gates the next call again; "Allow for this request"
               auto-approves further calls to this tool for the rest of the run. */}
           <Button variant="outline" onClick={() => resolve("once")}>Allow once</Button>
-          <Button onClick={() => resolve("always")}>Allow for this request</Button>
+          {pending.name !== "delete_canvas_entity" && <Button onClick={() => resolve("always")}>Allow for this request</Button>}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

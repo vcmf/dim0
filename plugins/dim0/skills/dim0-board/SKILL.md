@@ -55,6 +55,14 @@ and preserves content, geometry and applet state. Reuse an identical request
 ID only for an identical retry. On conflict, re-read; never replay a stale move
 under a new request ID without considering intervening edits.
 
+## Delete a canvas entity
+
+Read the entity and its current version first; use `delete_canvas_entity`
+only after user authorization. A nonempty folder returns FOLDER_NOT_EMPTY;
+move or delete its children first. Raw replacement cannot change parentId
+or convert folder type. USE_MOVE_CANVAS_ENTITIES directs you to the
+versioned batch move; read the new version before any other edit.
+
 ## Rename or edit a card without losing fields
 
 1. Locate the target with `list_canvas_entities` and read its entire record

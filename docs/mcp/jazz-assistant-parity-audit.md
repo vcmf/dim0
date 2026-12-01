@@ -51,7 +51,7 @@ The separate local aliases create_note, update_note and list_boards are not addi
 | update_canvas_entity | Pending | Full replacement with expected version |
 | patch_canvas_entity | Title and ordinary Markdown body change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | move_canvas_entities | Shared typed batch reparent; native and MCP readback in both directions | Versioned entities, explicit parent, stable request receipt, same board and incident link consistency |
-| delete_canvas_entity | Pending | Authoritative version, live edit permission and user confirmation |
+| delete_canvas_entity | Shared native/MCP versioned delete; native confirmation | FOLDER_NOT_EMPTY; move children first |
 | get_applet_state, update_applet_state | Implemented in the second increment. Native write, external read and stale external write tested | Versioned applet state is independent of canvas source |
 | read_typed_view | Pending | QA gate, read grant plus separate revocable view share |
 | patch_typed_record | Pending | QA gate, writable field policy and optimistic revision |
@@ -105,3 +105,8 @@ Typed `create_folder` uses the native folder defaults and the same Jazz transact
 ### Seventh increment: atomic reparent (#50/#57)
 
 Both adapters expose `move_canvas_entities`, accepting 1–100 explicit entity IDs and expected versions, a destination folder ID or null for root, and a stable request ID. The Jazz transaction validates membership, versions, the resulting folder tree and affected links, then changes only parent and version fields. Move folders by their roots; descendants and applet runtime state stay attached to their IDs. Include both endpoints and their incident links when relocating connected nodes. Atomic batch receipts retain committed metadata for identical retries and protect the existing MCP write drain. The paired fixture moves a note into a nested folder from native chat, replays and reads the commit through MCP, moves it back through MCP, and verifies native and independent Viewer readback. The existing 500-entity snapshot limit remains; generic update/delete hierarchy enforcement, subtree deletion, grouping, layout and other typed artifact operations remain separate.
+
+
+### Eighth increment: hierarchy integrity and deletion (#50/#57)
+
+Generic replacement cannot alter a parent or convert a folder to/from another node type: it returns USE_MOVE_CANVAS_ENTITIES or FOLDER_TYPE_IMMUTABLE. Use the existing atomic move command, then read the current version before unrelated edits. Deleting a nonempty folder rejects with FOLDER_NOT_EMPTY inside the transaction, preserving children, links and folder version. Native chat exposes the same delete_canvas_entity command and asks for explicit approval; external MCP retains its destructive annotation. Empty folder deletion is supported; recursive deletion is intentionally excluded from MVP. Native manual canvas writes also fail closed with the hierarchy error instead of misleadingly reporting a stale version.

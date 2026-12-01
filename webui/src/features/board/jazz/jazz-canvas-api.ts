@@ -24,8 +24,11 @@ export class JazzCanvasApiError extends Error {
   readonly status: number
   readonly operation: string
 
-  constructor(status: number, operation: string) {
-    super(`Jazz ${operation} failed with HTTP ${status}`)
+  readonly code?: string
+
+  constructor(status: number, operation: string, code?: string) {
+    super(code ?? `Jazz ${operation} failed with HTTP ${status}`)
+    this.code = code
     this.name = "JazzCanvasApiError"
     this.status = status
     this.operation = operation
@@ -49,7 +52,13 @@ async function jsonRequest<T>(
     credentials: "include",
     cache: "no-store",
   })
-  if (!response.ok) throw new JazzCanvasApiError(response.status, operation)
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: string } | null
+    const code = body?.error
+    // Surface only documented domain errors, never arbitrary server content.
+    throw new JazzCanvasApiError(response.status, operation,
+      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE"].includes(code) ? code : undefined)
+  }
   return response.json() as Promise<T>
 }
 
