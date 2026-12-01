@@ -34,6 +34,7 @@ test("typed notes preserve native defaults, validate folder/role, and commit onc
       assert.deepEqual(result.payload.properties.nodePosition.position, { x: -12, y: 34 });
       assert.equal(result.payload.parentId, folderId);
       assert.equal(result.payload.content.markdown, "Body");
+      if(note_type==="slide")assert.deepEqual(result.payload.properties.slideName,{type:"text",text:note_type});
       assert.deepEqual(await getCanvasEntity(db, boardId, viewer, input.id), result);
       await assert.rejects(() => createTypedCanvasNote(db, boardId, owner, input), CanvasConflict);
     }

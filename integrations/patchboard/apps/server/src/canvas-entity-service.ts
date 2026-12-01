@@ -110,6 +110,14 @@ export async function canvasBoardRole(
   return member.role === "editor" || member.role === "admin" ? "member" : "viewer";
 }
 
+/** Single-board discovery, bound to either verified session or approved OAuth grant. */
+export async function describeCanvasBoard(db:Db,boardId:string,actorId:string){
+  await checkAccess(db,boardId,actorId,false);
+  const board=await db.one(app.boards.where({id:boardId}));
+  if(!board)throw new CanvasPermissionDenied();
+  return {board_id:board.id,title:board.title};
+}
+
 /** Read a bounded Jazz-backed board entity snapshot with verified membership. */
 export async function listCanvasEntities(
   db: Db, boardId: string, actorId: string,

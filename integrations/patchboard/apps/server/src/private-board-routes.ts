@@ -1,3 +1,4 @@
+import {formatCanvasEntity,formatCanvasInput} from "./canvas-format.ts";
 import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput} from "./canvas-document.ts";
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
 import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
@@ -22,7 +23,7 @@ import { changeNativeBoardMemberRole } from "./account-adapters/board-member-rol
 import { claimBearerInvitation } from "./account-adapters/bearer-invitation-claim.ts";
 import { BoardRoleChangeError } from "@patchboard/account-domain/native-board-member";
 import {
-  canvasEntityIdPattern, canvasBoardRole, listCanvasEntities, getCanvasEntity, createCanvasEntity,
+  canvasEntityIdPattern, canvasBoardRole, describeCanvasBoard, listCanvasEntities, getCanvasEntity, createCanvasEntity,
   updateCanvasEntity, deleteCanvasEntity,
   CanvasPermissionDenied, CanvasConflict, CanvasInvalid, CanvasHierarchyConflict, type CanvasPayload,
 } from "./canvas-entity-service.ts";
@@ -640,6 +641,13 @@ export async function privateBoardRequest(
     if (pathname === "/patchboard-private/api/canvas/move" && request.method === "POST") {
       const { board_id, ...input } = moveCanvasInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32_768));
       return json(await moveCanvasEntities(db, board_id, accountId, input));
+    }
+    if(pathname==="/patchboard-private/api/canvas/board-context"&&request.method==="GET"){
+      return json(await describeCanvasBoard(db,boardIdSchema.parse(url.searchParams.get("board_id")),accountId));
+    }
+    if(pathname==="/patchboard-private/api/canvas/format"&&request.method==="POST"){
+      const {board_id,...input}=formatCanvasInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,32768));
+      return json(await formatCanvasEntity(db,board_id,accountId,input));
     }
     if (pathname === "/patchboard-private/api/canvas/arrange" && request.method === "POST") {
       const { board_id, ...input } = arrangeNotesInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32768));

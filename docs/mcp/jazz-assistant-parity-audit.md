@@ -16,8 +16,8 @@ All 15 unconditional and four conditional tools from the full local chat catalog
 
 | Local tool | Native Jazz chat (current increment) | External MCP (current increment) | Remaining paired outcome |
 |---|---|---|---|
-| write_note | Typed Markdown and validated declarative applet creation with title, body, position and folder target | write_note (shared semantic operation); create_canvas_entity (raw) remains | Typed Markdown and applet authoring paired; media/slide and legacy executable formats remain |
-| edit_note | Versioned title, ordinary Markdown or validated applet source patch with request ID | patch_canvas_entity (label or content), update_canvas_entity (full replacement) | Title/body and applet source paired; general style and legacy format edits remain |
+| write_note | Typed Markdown, slide frames and validated declarative applets | write_note (shared semantic operation); create_canvas_entity (raw) remains | Media, ink and legacy executable formats remain |
+| edit_note | Versioned title, ordinary Markdown, validated applet source and separate typed formatting | patch_canvas_entity and format_canvas_entity; update_canvas_entity (full replacement) remains | Legacy formats and arbitrary raw payload edits remain |
 | get_note | get_canvas_entity by board and ID | get_canvas_entity | Match semantic note projection, short references and cross-folder discovery |
 | link_notes | Shared typed link creation | link_notes (shared); raw create remains | Exact connection ID and version; same-board/layer endpoints enforced |
 | arrange_notes | Shared versioned selection layout with preview | arrange_notes (shared) | Committed sizes, conservative captions; no unselected-obstacle avoidance |
@@ -43,13 +43,15 @@ The separate local aliases create_note, update_note and list_boards are not addi
 
 | Operation advertised to eligible grants | Native chat coverage (current increment) | Boundary or dependency |
 |---|---|---|
-| list_boards, read_board | Board fixed by route; no matching board discovery/info tools | OAuth discovery is limited to the grant |
+| list_boards | Shared authorized board ID and title in native turn context | OAuth discovery is limited to the grant; no redundant model tool |
+| read_board | Canonical canvas read tools, not legacy shapes | Legacy collection migration/retirement decision required |
 | create_note | Native creates a canvas entity | Compatibility note collection has different storage semantics |
 | list_canvas_entities, get_canvas_entity | Both callable | Board role vs board:read; browser list intentionally projects metadata, exact get returns committed record |
-| create_canvas_entity | Typed ordinary note subset via write_note | Raw payload remains external-only; links and artifact types need semantic authoring |
-| write_note | Shared Markdown and validated declarative applet creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
+| create_canvas_entity | Typed notes, slide frames, applets, folders, links and documents | Raw media/ink, free connectors and legacy executable payloads remain external-only |
+| write_note | Shared Markdown, slide frames and validated declarative applet creation | Same server command; caller-supplied UUID, type, content, position, valid folder parent |
 | create_folder, navigate | Shared typed folder creation and caller-local navigation | Root / UUID / up, committed breadcrumb and children; no global cursor |
-| update_canvas_entity | Typed semantic mutations only | Raw replacement remains MCP-only; parent changes require move; folder identity and link integrity guarded |
+| update_canvas_entity | Typed content, formatting, hierarchy, group, applet and document operations | Arbitrary raw replacement, media references and precise free-connector anchors remain MCP-only |
+| format_canvas_entity | Shared typed geometry, visual style, pinning, stacking, slide name and attached connector edits | Versioned allowlisted patch; preserves unrelated fields; stable receipt; same-layer endpoints |
 | patch_canvas_entity | Title, ordinary Markdown body and validated applet source change | Expected version plus stable request ID; same Jazz transaction and audit receipt |
 | learn_generate_diagram | Shared versioned diagram guidance | Same canonical guide with Jazz-specific IDs and versions |
 | link_notes | Shared typed connection | Same-board/layer endpoint checks |
@@ -162,3 +164,54 @@ The additive canvasDocumentTexts migration stores server-owned text chunks keyed
 The native upload dialog accepts PDF with the existing configured parse client, plus Markdown and text (direct extraction); no new OCR provider or file-byte storage. Replacing an existing title asks for confirmation; native assistant replacement asks for approval. Limit: 5 MB input file, 30 pages, 200,000 extracted characters, 300 chunks per document and 10,000 searchable chunks per board under the existing 500-entity read boundary. Legacy metadata without text is not indexed.
 
 NATIVE_DOCUMENT_PARITY_PASS: installed Helium uploaded a real Markdown file via the board UI; independent Viewer OAuth MCP retrieved its v1 citation; native assistant after reload returned exactly the same passage and citation. MCP replaced the document, v2 citation was identical from both interfaces, old search hit disappeared, exact retry replayed, and independent browser reload read the same entity. The scripted provider isolates the tool path; live PDF OCR and live model inference are not accepted by this test. The focused real Jazz regression also proves permission denial, replay/conflict, lease recovery and atomic deletion. Default inventory is now 18 paired registrations, with the five legacy/raw registrations still requiring decisions.
+
+
+### Reverse inventory closeout: board context, typed formatting and slide frames
+
+Default native tool discovery now has 19 paired model tools. The QA typed-data
+profile adds three more paired capabilities. The external list_boards operation
+is mapped to the native turn's verified board descriptor, not to an additional
+model tool: both adapters use describeCanvasBoard, and each turn supplies the
+authorized board ID and title. The Helium fixture compares the grant descriptor
+with the actual provider request. Four external registrations remain unmatched
+as registrations; raw compatibility operations are partly covered semantically.
+
+- create_canvas_entity: prefer write_note (13 ordinary types including slide,
+  plus the validated declarative applet), create_folder, link_notes or
+  write_document. Typed slide creation uses native 960 x 540 defaults and sets
+  the slide name. Remaining raw cases: image/media references, freehand ink,
+  free-world connectors, legacy HTML/widget/code payloads and special metadata.
+- update_canvas_entity: use patch_canvas_entity, format_canvas_entity,
+  move_canvas_entities, group_canvas_entities, update_applet_state or
+  write_document as appropriate. Formatting covers position/size, stacking,
+  pinning, visual style, slide name, link label, arrowheads, connector path
+  style and attached endpoints. Reconnection uses canonical center defaults;
+  existing endpoint offsets are preserved unless the endpoint changes.
+  Arbitrary media/ink replacement and exact free-world anchors/control points
+  still need typed contracts. Presentation ordering and other special metadata
+  are not accepted as covered merely because the raw API can store them.
+- read_board and create_note: these compatibility tools address app.shapes,
+  not the canonical canvas. Retain the current behavior until the owner
+  approves a migration. Recommend one deterministic, idempotent migration to
+  the canonical canvas: preserve source IDs where possible, record a stable
+  mapping for collisions, copy text and geometry, preserve verified historical
+  attribution and provenance without impersonating the original writer, and
+  reconcile legacy request receipts before enabling new writes. Compare source
+  and destination counts/IDs, preserve the original records and allow rollback.
+  Deprecate legacy creation after consumer migration; retire compatibility reads
+  only after verification and owner approval. Do not silently redirect old
+  request IDs or delete legacy records.
+
+NATIVE_FORMAT_PARITY_PASS: native format commits v2; MCP returns the same
+receipt on retry, rejects stale input and commits v3; native get returns the
+identical committed payload. Native slide creation is read identically by MCP,
+and the MCP slide rename is read back by native at v2. Both adapters share the
+same allowlisted formatting command, Jazz transaction, expected version and
+protected write receipt. Geometry and visual edits leave unrelated content,
+hierarchy and applet state intact. The focused real Jazz regression also covers
+connector reconnection, cross-layer rejection, Viewer denial and lease recovery.
+
+Keep #57 open for the legacy decision, outstanding raw artifact/anchor contracts,
+production typed-data entitlement (including the existing row-creation route,
+which is not yet a paired tool), and live provider acceptance. Personal memory,
+web access and code execution remain decision-dependent; #60 remains deferred.

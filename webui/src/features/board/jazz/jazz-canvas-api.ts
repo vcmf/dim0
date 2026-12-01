@@ -261,3 +261,17 @@ export function searchJazzDocuments(boardId: string, query: string): Promise<{re
 }[]}> {
   return jsonRequest("search documents", "/doc-search", {method:"POST",data:{board_id:boardId,query}})
 }
+
+
+/** Typed formatting preserves unrelated committed entity fields. */
+export function formatJazzCanvasEntity(boardId:string,input:Record<string,unknown>){
+  return jsonRequest("format entity","/format",{method:"POST",data:{board_id:boardId,...input}})
+}
+
+
+/** Native board context and external list_boards use the same authorized descriptor. */
+export async function describeJazzBoard(boardId:string):Promise<{board_id:string;title:string}>{
+  const result=await jsonRequest<{board_id:string;title:string}>("board context","/board-context?board_id="+encodeURIComponent(boardId))
+  if(result.board_id!==boardId||typeof result.title!=="string")throw new Error("Jazz board context mismatch")
+  return result
+}

@@ -1,3 +1,5 @@
+import {describeCanvasBoard} from "./canvas-entity-service.ts";
+import {formatCanvasEntity,formatCanvasInput,canvasFormatIdentity} from "./canvas-format.ts";
 import {writeCanvasDocument,writeDocumentInput,searchCanvasDocuments,docSearchInput,canvasDocumentIdentity} from "./canvas-document.ts";
 import { CanvasAppletInvalid } from "./canvas-applet-source.ts";
 import { learnCanvasDiagram, learnCanvasApplet } from "./canvas-authoring-guide.ts";
@@ -145,9 +147,7 @@ async function executePrivateMcp(
     if (!admitted("board:read")) return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
     if (!canRead()) return errorText("INSUFFICIENT_SCOPE: board:read required");
     try {
-      await requirePrivateBoardAccess(db, grant.boardId, actorId);
-      const board = await db.one(app.boards.where({ id: grant.boardId }));
-      return output({ boards: board ? [{ board_id: board.id, title: board.title }] : [], truncated: false });
+      return output({boards:[await describeCanvasBoard(db,grant.boardId,actorId)],truncated:false});
     } catch { return errorText("BOARD_ACCESS_DENIED"); }
   });
 
@@ -401,6 +401,17 @@ async function executePrivateMcp(
     ...(board_id === grant.boardId ? { identity: canvasReparentIdentity(board_id, actorId, input) } : {}),
   }));
 
+  if(canWrite())mcpServer.registerTool("format_canvas_entity",{
+    description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves unrelated payload, group, content and runtime state. Read the current entity first; supply stable request_id. Use link endpoints to reconnect at node centers.",
+    annotations:{readOnlyHint:false,destructiveHint:false},
+    inputSchema:formatCanvasInput.extend({board_id:boardId}),
+  },async({board_id,...input})=>withWriteLease(async()=>{
+    if(!admitted("board:write"))return errorText("GRANT_ADMISSION_EXPIRED_OR_INVALID");
+    if(board_id!==grant.boardId)return errorText("BOARD_ACCESS_DENIED");
+    try{return output(await formatCanvasEntity(db,board_id,actorId,input,{beforeWriteSubmit}));}
+    catch(error){return canvasFailure(error);}
+  },input.request_id,{tool:"format_canvas_entity",...(board_id===grant.boardId?{identity:canvasFormatIdentity(board_id,actorId,input)}:{})}));
+
   if (canWrite()) mcpServer.registerTool("arrange_notes", {
     description: "Arrange 2-60 selected versioned nodes in one folder using the shared Dagre/mind-map layout. Set preview=true to inspect bounds without writing; commit with a stable request_id and expected versions. Direction auto, LR, RL, TB or BT.",
     annotations: { readOnlyHint: false, destructiveHint: false },
@@ -450,7 +461,7 @@ async function executePrivateMcp(
   }, undefined, { tool: "create_folder" }));
 
   if (canWrite()) mcpServer.registerTool("write_note", {
-    description: "Create an ordinary Markdown note or compiler-validated applet (note_type=applet; markdown contains JSX) with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",
+    description: "Create an ordinary Markdown note, presentation frame (note_type=slide), or compiler-validated applet (note_type=applet; markdown contains JSX) with canonical type, title, body and position. Optional parent_id selects an existing folder; omit for root. Use a fresh UUID; after an uncertain result read that ID before retrying.",
     annotations: { readOnlyHint: false, destructiveHint: false },
     inputSchema: writeNoteInput.extend({ board_id: boardId }),
   }, async ({ board_id, ...input }) => withWriteLease(async () => {

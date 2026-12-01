@@ -17,7 +17,7 @@ export const canonicalBatchTargets = (targets: Target[]) => targets.map(t => ({
   ...t, entity_id: jazzCanvasStorageId(t.entity_id),
 })).sort((a,b) => a.entity_id.localeCompare(b.entity_id));
 
-export function canvasBatchIdentity<T extends "group_canvas_entities" | "arrange_notes" | "write_document">(
+export function canvasBatchIdentity<T extends "group_canvas_entities" | "arrange_notes" | "write_document" | "format_canvas_entity">(
   tool: T, boardId: string, actorId: string, requestId: string, command: unknown,
 ) {
   return {tool, boardId, actorId, requestId,
@@ -33,7 +33,7 @@ export const batchEntityMetadata = z.object({
 
 /** Commit a bounded selection mutation and a replayable receipt in one Jazz transaction. */
 export async function executeCanvasBatch<R extends Record<string, JsonValue>>(
-  db: Db, op: Identity, operation: "group" | "arrange", targets: Target[],
+  db: Db, op: Identity, operation: "group" | "arrange" | "format", targets: Target[],
   resultSchema: z.ZodType<R[]>,
   plan: (rows: ReadonlyMap<string, CanvasEntity>, selected: CanvasEntity[]) => Promise<{
     payloads: Map<string, CanvasPayload>; project: (entity: CanvasEntity) => R;

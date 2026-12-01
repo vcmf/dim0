@@ -935,6 +935,84 @@
       }
     }
   },
+  "slide": {
+    "type": "note",
+    "version": 1,
+    "style": {
+      "type": "slide",
+      "angle": 0,
+      "strokeColor": "#9daeb5",
+      "strokeWidth": 2,
+      "strokeStyle": "dashed",
+      "backgroundColor": "#00000000",
+      "fillStyle": "solid",
+      "textColor": "#000000",
+      "textStyle": "normal",
+      "opacity": 90,
+      "groupIds": [],
+      "roughness": 0,
+      "roundness": 2,
+      "fontFamily": "sans-serif",
+      "fontSize": "M",
+      "textAlign": "left"
+    },
+    "minWidth": 960,
+    "minHeight": 540,
+    "properties": {
+      "nodePosition": {
+        "position": {
+          "x": 0,
+          "y": 0
+        },
+        "type": "position"
+      },
+      "nodeSize": {
+        "size": {
+          "width": 960,
+          "height": 540
+        },
+        "type": "size"
+      },
+      "nodeZIndex": {
+        "number": 0,
+        "type": "number"
+      },
+      "emoji": {
+        "type": "icon",
+        "icon": {
+          "type": "emoji",
+          "emoji": ""
+        }
+      },
+      "pinned": {
+        "type": "boolean",
+        "boolean": false
+      },
+      "listOrder": {
+        "type": "number",
+        "number": 0
+      },
+      "url": {
+        "type": "url"
+      },
+      "imageUrl": {
+        "type": "image"
+      },
+      "iconData": {
+        "type": "icon"
+      },
+      "slideName": {
+        "type": "text"
+      },
+      "slideNumber": {
+        "type": "number"
+      },
+      "programmingLanguage": {
+        "type": "text",
+        "text": "python"
+      }
+    }
+  },
   "folder": {
     "type": "note",
     "version": 1,

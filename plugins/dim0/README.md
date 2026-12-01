@@ -69,26 +69,28 @@ A temporary Cloudflare URL may work today but cannot promise permanent access.
 
 ## Tools and examples
 
-Read-only access: `list_boards`, `read_board`,
-`list_canvas_entities`, `get_canvas_entity`, `get_applet_state`.
+Use `list_boards` to identify the approved board, then
+`list_canvas_entities`, `get_canvas_entity`, `search_notes`, or
+`doc_search` to read canonical canvas data. Read-only clients cannot write.
+Tool availability depends on the active grant, membership and profile.
 
-Editor access also offers: `create_note` (legacy note representation),
-`create_canvas_entity`, `update_canvas_entity`,
-`delete_canvas_entity`, `update_applet_state`.
+- "Create a visible card titled Design review" → `write_note` with a fresh
+  UUID, the approved board ID, title, Markdown, and position. Use the typed
+  folder, link, document and applet workflows for those artifacts.
+- "Rename Design review to Ready for QA" → `get_canvas_entity`, then
+  `patch_canvas_entity` with its exact version, stable request ID and a
+  label_markdown patch.
+- "Resize the card" → `format_canvas_entity` with the current version,
+  stable request ID and an allowlisted size/position/style patch.
+- "Increment the shared counter" → `get_applet_state`, calculate the next
+  JSON state, then `update_applet_state` using its exact version.
+  A conflicting version is **not silently merged**: re-read before retrying.
 
-- "Show cards on my approved board" → `list_boards` then
-  `list_canvas_entities`.
-- "Create a visible card titled Design review" → `create_canvas_entity`
-  (not legacy `create_note`) with a new UUID `id`, UUID `graphUid`
-  equal to the approved board, kind `node`, and valid full payload.
-- "Rename Design review to Ready for QA" → read the **entire existing**
-  payload with `get_canvas_entity`, change only the title in the relevant
-  label/content field, pass the returned `expected_version` to
-  `update_canvas_entity`. Preserve the UUID and other properties.
-- "Increment the shared counter" → `get_applet_state`, calculate the
-  next JSON state, then `update_applet_state` using its exact version.
-  A conflicting version is **not silently merged**: re-read and ask before
-  overriding another participant.
+Legacy `read_board` and `create_note` address a separate compatibility
+collection; they are not canonical canvas operations. Raw
+`create_canvas_entity` and `update_canvas_entity` remain compatibility
+interfaces for payloads outside the typed contracts. See the bundled
+`dim0-board` skill for the preferred typed operations and retry policy.
 
 An explicit board grant limits which board the plugin can access. A viewer
 cannot gain edit rights merely by consenting to a broader OAuth scope.

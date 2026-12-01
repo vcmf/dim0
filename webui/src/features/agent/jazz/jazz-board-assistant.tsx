@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react"
 import { useCopy } from "@/i18n"
 import { getCanvasStoreRef } from "@/features/board/harness/canvas-store-ref"
 import { useBoardAppStore } from "@/features/board/harness/store/board-app-store"
+import { describeJazzBoard } from "@/features/board/jazz/jazz-canvas-api"
 import { currentJazzIdentity } from "@/features/board/jazz/jazz-auth-client"
 import { SendButton } from "../components/chat/send-button"
 import { floatingAssistantFrame } from "../components/chat/floating-assistant-frame"
@@ -149,7 +150,9 @@ export function JazzBoardAssistant({ boardId }: { boardId: string }) {
       setTypedData(capabilities)
       const credential = capabilities.sharedView ? parseAssistantViewLink(viewLink, boardId) : undefined
       // Only public IDs enter model context; the share link and token stay in this closure.
-      const currentContext = jazzTurnContext(boardId, scope.rootId, store.getSelection().map(String))
+      const descriptor = await describeJazzBoard(boardId)
+      checkScope()
+      const currentContext = jazzTurnContext(boardId, scope.rootId, store.getSelection().map(String), descriptor.title)
       const context = credential ? JSON.stringify({ ...JSON.parse(currentContext),
         shared_view: { dataset_id: credential.datasetId, view_id: credential.viewId } }) : currentContext
       const user = jazzMessage(conversation, "user", question, context)

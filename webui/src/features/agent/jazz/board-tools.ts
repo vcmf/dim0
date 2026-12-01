@@ -1,14 +1,44 @@
 import { readJazzAppletState, writeJazzAppletState } from "@/features/applet/render/jazz-applet-state-client"
 import { z } from "zod"
 import { defineTool } from "../engine/types"
-import { writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
+import { formatJazzCanvasEntity, writeJazzDocument, searchJazzDocuments, learnJazzApplet, learnJazzDiagram, arrangeJazzNotes, writeJazzNote, navigateJazzFolder, createJazzFolder, moveJazzCanvasEntities, groupJazzCanvasEntities, createJazzLink, deleteJazzCanvasEntity, JazzCanvasApiError, getJazzCanvasEntity, loadJazzCanvas, searchJazzCanvasNotes, patchJazzCanvasMarkdown } from "@/features/board/jazz/jazz-canvas-api"
 
 
 // Ordinary Markdown nodes; executable sources, media and hierarchy have dedicated contracts.
 export const markdownNoteTypes = ["rectangle", "text", "sheet", "ellipse", "diamond", "soft-diamond",
-  "tag", "layered-circle", "layered-rectangle", "thought-cloud", "capsule", "layered-diamond"] as const
+  "tag", "layered-circle", "layered-rectangle", "thought-cloud", "capsule", "layered-diamond", "slide"] as const
 
 const entityId = z.string().regex(/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i)
+
+
+const color=z.string().regex(/^#[0-9a-f]{6}(?:[0-9a-f]{2})?$/i);
+const point=z.object({x:z.number().finite(),y:z.number().finite()}).strict();
+const size=z.object({width:z.number().finite().positive(),height:z.number().finite().positive()}).strict();
+const arrow=z.enum(["none","arrow","barb","arrow-filled"]);
+const formatStyle=z.object({
+  angle:z.number().finite().optional(),strokeColor:color.optional(),backgroundColor:color.optional(),
+  textColor:color.optional(),strokeWidth:z.number().finite().positive().max(64).optional(),
+  strokeStyle:z.enum(["solid","dashed","dotted"]).optional(),
+  fillStyle:z.enum(["solid","hachure","cross-hatch","zigzag","dots"]).optional(),
+  opacity:z.number().min(0).max(100).optional(),roughness:z.number().min(0).max(1).optional(),
+  roundness:z.number().min(0).max(2).optional(),
+  fontFamily:z.enum(["handwriting","sans-serif","serif","monospace","informal"]).optional(),
+  fontSize:z.enum(["S","M","L","XL"]).optional(),
+  textAlign:z.enum(["left","center","right"]).optional(),
+  textStyle:z.enum(["normal","bold","italic","underline","strikethrough"]).optional(),
+  pathStyle:z.enum(["bezier","straight","polyline"]).optional(),
+  sourceArrowhead:arrow.optional(),targetArrowhead:arrow.optional(),
+}).strict().refine(value=>Object.keys(value).length>0,"Provide at least one style field");
+export const canvasFormatPatch=z.object({
+  position:point.optional(),size:size.optional(),style:formatStyle.optional(),
+  z_index:z.number().int().safe().optional(),pinned:z.boolean().optional(),
+  link_label:z.string().max(2000).optional(),slide_name:z.string().max(2000).optional(),
+  endpoints:z.object({source_id:entityId,target_id:entityId}).strict().optional(),
+}).strict().refine(value=>Object.keys(value).length>0,"Provide at least one formatting field");
+export const formatCanvasInput=z.object({
+  entity_id:entityId,expected_version:z.number().int().min(1).max(Number.MAX_SAFE_INTEGER-1),
+  request_id:z.string().regex(/^[A-Za-z0-9_-]{1,128}$/),patch:canvasFormatPatch,
+}).strict();
 
 
 /** Bind the turn to one verified board/layer. Every write awaits a server commit. */
@@ -98,6 +128,15 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
   ]
   if (!writable) return reads
   return [...reads,
+    defineTool({
+      name:"format_canvas_entity",
+      description:"Versioned node position, size, z-index, pinning, slide name and visual style; or connector label, visual style and same-folder endpoints. Preserves content, groups and state. Read current version, use stable request_id, reconnects at node centers.",
+      parameters:formatCanvasInput,
+      run:async input=>{
+        checkScope()
+        return formatJazzCanvasEntity(boardId,input)
+      },
+    }),
     defineTool({
       name:"write_document",
       description:"Create a document from already extracted Markdown, or replace its text with current entity version. Supply stable request_id and caller UUID. For new documents use expected_version=0 and x/y; for replacements omit all placement fields and get explicit user approval. PDF parsing is a separate upload action.",
@@ -206,7 +245,7 @@ export function jazzBoardTools(boardId: string, rootId: string | null, writable:
     }),
     defineTool({
       name: "write_note",
-      description: "Create an ordinary Markdown note or compiler-validated applet (note_type=applet; markdown contains JSX) with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the working folder; use null for root. After an uncertain result read that ID before retrying.",
+      description: "Create an ordinary Markdown note, presentation frame (note_type=slide), or compiler-validated applet (note_type=applet; markdown contains JSX) with a supported type, fresh UUID, title, body and world coordinates. Omit parent_id for the working folder; use null for root. After an uncertain result read that ID before retrying.",
       parameters: z.object({ id: entityId, title: z.string().max(2000), markdown: z.string().max(16000),
         x: z.number().finite(), y: z.number().finite(), note_type: z.enum([...markdownNoteTypes,"applet"]).optional(),
         parent_id: entityId.nullable().optional() }).strict(),
