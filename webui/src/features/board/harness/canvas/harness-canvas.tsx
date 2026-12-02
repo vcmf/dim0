@@ -752,7 +752,7 @@ function HarnessCanvasInner({
           below modal portals. Narrow windows put the scrollable tool tray
           on its own row rather than covering navigation or board actions. */}
       {jazzWeb ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-40">
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             {!presenting && <>
               <SidebarTrigger aria-label={t("Toggle Sidebar")} className="pointer-events-auto shrink-0" />

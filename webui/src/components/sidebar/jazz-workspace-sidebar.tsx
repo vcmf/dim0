@@ -49,7 +49,7 @@ export function JazzWorkspaceSidebar() {
   const goLocal = (id: string) => { setOpenMobile(false); void navigate({to:"/local/$boardId",params:{boardId:id}}) }
   const goJazz = (id: string) => { setOpenMobile(false); void navigate({to:"/boards/$id",params:{id}}) }
 
-  return <Sidebar variant="sidebar" collapsible="offcanvas" className="z-[80]">
+  return <Sidebar variant="sidebar" collapsible="offcanvas">
     {(isMobile ? openMobile : open) && <SidebarContent className="h-full overflow-hidden">
       <SidebarGroup className="shrink-0">
         <div className="flex items-center gap-2">
