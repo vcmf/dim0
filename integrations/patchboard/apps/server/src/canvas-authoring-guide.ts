@@ -7,7 +7,7 @@ export async function learnCanvasDiagram(db:Db,boardId:string,actorId:string){
   await checkAccess(db,boardId,actorId,false);
   return {
     version:1,
-    guidance:"Follow this build guidance, never copy it into a note. The examples below use conceptual names. For Jazz, use fresh UUIDs for write_note(id,title,markdown,note_type,x,y,parent_id); wait for committed records before using link_notes(id,source_id,target_id,label). All nodes and links must share a folder. Finish with arrange_notes using the committed node IDs and versions, direction auto (mind-map) or LR/TB (flowchart), and a stable request_id. Do not copy example content unless requested.\n\n"+guides.diagram,
+    guidance:"Follow this build guidance, never copy it into a note. The examples below use conceptual names. For a new bounded rectangle diagram, prefer create_answer_diagram with 2-12 nodes, 1-30 links, explicit parent_id and stable request_id; all objects and layout commit atomically. Retry an identical command to recover its receipt. For other shapes or incremental edits, use fresh UUIDs for write_note(id,title,markdown,note_type,x,y,parent_id); wait for committed records before using link_notes(id,source_id,target_id,label). All nodes and links must share a folder. Finish with arrange_notes using the committed node IDs and versions, direction auto (mind-map) or LR/TB (flowchart), and a stable request_id. Do not copy example content unless requested.\n\n"+guides.diagram,
   };
 }
 

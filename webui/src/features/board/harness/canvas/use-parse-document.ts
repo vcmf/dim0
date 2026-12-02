@@ -43,6 +43,7 @@ export const useHarnessParseDocument = (
   store: CanvasStore,
   boardId: string | null,
   rootId: string | null,
+  confirmReplace: (title: string) => Promise<boolean>,
 ) => {
   const signedIn=useIsSignedIn()
   const byokKey=useByokStore(s=>s.parseKey)
@@ -53,7 +54,7 @@ export const useHarnessParseDocument = (
       if(jazz){
         const result=await ingestJazzDocument({boardId,rootId,position:beneathBorderOrigin(store),file,
           parser:resolveParseClient({signedIn,byokKey,runId:generateUuid()}),
-          confirmReplace:title=>window.confirm("Replace "+title+"? This replaces its shared searchable text."),
+          confirmReplace,
         })
         return result?{nodesAdded:1,edgesAdded:0}:null
       }
@@ -90,6 +91,6 @@ export const useHarnessParseDocument = (
 
       return { nodesAdded: nodes.length, edgesAdded: edges.length }
     },
-    [store, boardId, rootId, jazz, signedIn, byokKey],
+    [store, boardId, rootId, jazz, signedIn, byokKey, confirmReplace],
   )
 }

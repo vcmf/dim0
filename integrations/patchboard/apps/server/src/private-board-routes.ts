@@ -13,6 +13,8 @@ import { groupCanvasEntities, groupCanvasInput } from "./canvas-group.ts";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { z } from "zod";
+import { canvasPresence, presenceInput } from "./canvas-presence.ts";
+import { createAnswerDiagram, createAnswerDiagramInput, resolveAnswerDiagram, CanvasDiagramCanceled } from "./canvas-answer-diagram.ts";
 import type { Db } from "jazz-tools";
 import { app } from "@patchboard/jazz-schema";
 import { auth } from "./private-auth/auth.ts";
@@ -24,7 +26,7 @@ import { changeNativeBoardMemberRole } from "./account-adapters/board-member-rol
 import { claimBearerInvitation } from "./account-adapters/bearer-invitation-claim.ts";
 import { BoardRoleChangeError } from "@patchboard/account-domain/native-board-member";
 import {
-  canvasEntityIdPattern, canvasBoardRole, describeCanvasBoard, listCanvasEntities, getCanvasEntity, createCanvasEntity,
+  canvasEntityIdPattern, canvasBoardRole, describeCanvasBoard, listCanvasEntities, listCanvasEntityPage, getCanvasEntity, createCanvasEntity,
   updateCanvasEntity, deleteCanvasEntity,
   CanvasPermissionDenied, CanvasConflict, CanvasInvalid, CanvasHierarchyConflict, type CanvasPayload,
 } from "./canvas-entity-service.ts";
@@ -451,6 +453,16 @@ export async function privateBoardRequest(
       const role = await canvasBoardRole(db, boardId, accountId);
       return json({ board_id: boardId, role, entities: await listCanvasEntities(db, boardId, accountId) });
     }
+    if (pathname === "/patchboard-private/api/canvas/presence" && request.method === "POST") {
+      const input = presenceInput.parse(await safeJson(request,4096));
+      return json(await canvasPresence.update(db,accountId,session.user.id,session.user.name,input));
+    }
+    if(pathname==="/patchboard-private/api/canvas/page"&&request.method==="GET"){
+      const boardId=boardIdSchema.parse(url.searchParams.get("board_id"));
+      const offset=z.coerce.number().int().nonnegative().safe().parse(url.searchParams.get("offset")??"0");
+      const limit=z.coerce.number().int().min(1).max(500).parse(url.searchParams.get("limit")??"100");
+      return json(await listCanvasEntityPage(db,boardId,accountId,offset,limit));
+    }
     if(pathname==="/patchboard-private/api/canvas/doc-search"&&request.method==="POST"){
       const {board_id,...input}=docSearchInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,4096));
       return json(await searchCanvasDocuments(db,board_id,accountId,input));
@@ -651,6 +663,14 @@ export async function privateBoardRequest(
       const {board_id,...input}=formatCanvasInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,250000));
       return json(await formatCanvasEntity(db,board_id,accountId,input));
     }
+    if (pathname === "/patchboard-private/api/canvas/resolve-answer-diagram" && request.method === "POST") {
+      const {board_id,...input}=createAnswerDiagramInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,100_000));
+      return json(await resolveAnswerDiagram(db,board_id,accountId,input));
+    }
+    if (pathname === "/patchboard-private/api/canvas/create-answer-diagram" && request.method === "POST") {
+      const {board_id,...input}=createAnswerDiagramInput.extend({board_id:boardIdSchema}).parse(await safeJson(request,100_000));
+      return json(await createAnswerDiagram(db,board_id,accountId,input));
+    }
     if (pathname === "/patchboard-private/api/canvas/arrange" && request.method === "POST") {
       const { board_id, ...input } = arrangeNotesInput.extend({ board_id: boardIdSchema }).parse(await safeJson(request, 32768));
       return json(await arrangeCanvasNotes(db, board_id, accountId, input));
@@ -726,6 +746,7 @@ export async function privateBoardRequest(
     if (error instanceof CanvasPermissionDenied) return json({ error: "Canvas access denied" }, 403);
     if (error instanceof CanvasHierarchyConflict) return json({ error: error.code }, 409);
     if (error instanceof CanvasConflict) return json({ error: "Canvas version conflict" }, 409);
+    if (error instanceof CanvasDiagramCanceled) return json({error:"DIAGRAM_REQUEST_CANCELED"},409);
     if (error instanceof CanvasPatchRequestConflict) return json({error:"Request ID conflict"},409);
     if (error instanceof CanvasPatchCommitUnknown) return json({error:"Commit outcome unknown",request_id:error.requestId,retry_same_request_only:true},503);
     if (error instanceof CanvasAppletInvalid) return json({error:"APPLET_SOURCE_INVALID",detail:error.message},400);

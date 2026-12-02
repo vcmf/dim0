@@ -51,9 +51,10 @@ Tests generate temporary Jazz stores and ephemeral HTTP ports; they must not cal
 
 | Tool | Scope | Operation | Protection |
 |---|---|---|---|
-| `list_canvas_entities` | `board:read` | Read up to 500 Jazz node/link entities | board grant + current membership |
+| `list_canvas_entities` | `board:read` | Read Jazz node/link entities in pages (default 100, max 500, follow next_offset until null) | board grant + current membership |
 | `get_canvas_entity` | `board:read` | Read one entity | board grant + current membership |
 | `create_canvas_entity` | `board:write` | Create full Dim0 JSON node/link | server trust, board+type validation |
+| `create_answer_diagram` | `board:write` | Atomically create new planned rectangle diagram and layout | board grant, current edit role, write lease, stable IDs and exact receipt replay |
 | `update_canvas_entity` | `board:write` | Update with `expected_version` | CAS, prevents stale write |
 | `delete_canvas_entity` | `board:write` | Delete with `expected_version` | CAS, marked destructive |
 

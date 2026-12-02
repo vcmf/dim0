@@ -21,9 +21,13 @@ import {createJazz,sqlite} from "jazz-tools/backend";
 import {app} from "@patchboard/jazz-schema";
 import permissions from "@patchboard/jazz-schema/private.permissions.json" with {type:"json"};
 import {chromium,expect} from "@playwright/test";
+import {uiRegressionProof} from "./helpers/ui-regression-proof.mjs";
+import {navigateStyled} from "./helpers/styled-navigation.mjs";
+import {canvasPaginationProof} from "./helpers/canvas-pagination-proof.mjs";
+import {answerDiagramFollowupProof} from "./helpers/answer-diagram-followup-proof.mjs";
 import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
-import {createBrowserDiagnostics,safeRequestPath} from "./helpers/browser-diagnostics.mjs";
+import {createBrowserDiagnostics,safeRequestPath,safeException} from "./helpers/browser-diagnostics.mjs";
 
 const restoreRehearsal=process.argv.includes("--restore");
 const presentation=process.argv.includes("--presentation");
@@ -31,8 +35,9 @@ const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
 const rowEditing=process.argv.includes("--row-editing");
 const assistant=process.argv.includes("--assistant");
+const uiRegressions=process.argv.includes("--ui-regressions");
 const typedAssistant=process.argv.includes("--assistant-typed-qa");
-const helium=(assistant||typedAssistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
+const helium=(uiRegressions||assistant||typedAssistant||passiveNote||narrowChrome||rowEditing)&&process.argv.includes("--helium");
 const persistentMcp=process.argv.includes("--persistent-mcp");
 const filteredSharing=process.argv.includes("--filtered-sharing");
 const patchboard=resolve(fileURLToPath(new URL("../../../",import.meta.url)));
@@ -112,7 +117,7 @@ function rawBackend(path,requestHost){
 async function startBackend(enabled=backendMode,sharing=sharingMode,mcp=mcpMode){
   backendMode=enabled;sharingMode=sharing;mcpMode=mcp;
   const profile={PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PERSISTENT_TEXT_CATALOG:enabled,PATCHBOARD_PERSISTENT_FILTERED_SHARING:sharing,PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:mcp,PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:rowEditing&&enabled==="1"?"1":"0"};
-  backend=restoreRehearsal||rowEditing||assistant
+  backend=restoreRehearsal||rowEditing||assistant||uiRegressions
     ?launch(process.execPath,["--import","tsx","src/private-demo.ts"],join(patchboard,"apps/server"),profile)
     :launch("pnpm",["--filter","@patchboard/server","exec","tsx","src/private-demo.ts"],patchboard,profile);
   for(let i=0;i<160;i++){
@@ -181,11 +186,18 @@ async function stopClosedStore(){
   assert.equal(result,0,"Backend did not close cleanly; do not copy");
 }
 async function offline(action){
-  if(restoreRehearsal||rowEditing)await stopClosedStore();else await stop(backend);
+  const phase=stage;
+  const mark=substep=>{if(uiRegressions){stage=phase+": "+substep;console.log("OFFLINE_STEP",stage);}};
+  mark("stop backend and wait for Jazz close");
+  if(restoreRehearsal||rowEditing||uiRegressions)await stopClosedStore();else await stop(backend);
   process.env.JAZZ_APP_DIR=join(patchboard,"packages/jazz-schema");
+  mark("open offline Jazz store");
   const jazz=await createJazz({app,permissions,store:sqlite({path:join(storeRoot,"jazz")}),authenticate:()=>null}).ready();
-  try{await action(jazz.db);}finally{await jazz.close();}
+  try{mark("read or seed fixture");await action(jazz.db);}
+  finally{await jazz.close();}
+  mark("restart backend");
   await startBackend();
+  stage=phase;
 }
 const save=(name,data)=>writeFile(join(evidence,name+".json"),JSON.stringify(data,null,2),{mode:0o600});
 const grid=page=>page.getByRole("table",{name:"Saved view records"});
@@ -1201,23 +1213,69 @@ try{
   await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
   const owner=await account("Owner"),other=(assistant||typedAssistant||narrowChrome)?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
-  stage="create native board; default off";
+  stage="create native board: submit and verify POST 201";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
   await op.getByLabel("Create a board",{exact:true}).fill("Persistent catalog rehearsal");
   await op.getByRole("button",{name:"Create board",exact:true}).click();
   const response=await createdBoard;assert.equal(response.status(),201);
   const board=(await response.json()).board_id;
+  stage="navigate to new board and wait for Share";
   await op.goto(origin+"/boards/"+board);
   await expect(op.getByRole("button",{name:"Share this board"})).toBeVisible(options);
   if(!typedAssistant&&!presentation&&!restoreRehearsal&&!narrowChrome&&!passiveNote&&!rowEditing){
+  stage="verify disabled typed profile";
   const create={board_id:board,request_id:randomUUID(),name:"Persistent table",primary_field_name:"Title",default_view_name:"All rows"};
   assert.equal((await api(op,"records/tables/create",create)).status,404);
   assert.equal((await api(op,"records/views?board_id="+board)).status,404);
   await expect(op.getByRole("button",{name:"Open board Data"})).toHaveCount(0);
   }
-  if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote)assert.deepEqual(counts(await snapshot(board,op)),zero);
+  if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote){
+    stage="offline snapshot of newly created board";
+    if(uiRegressions)await np.goto("about:blank");
+    const initialSnapshot=await snapshot(board,op);
+    stage="assert empty typed storage";
+    assert.deepEqual(counts(initialSnapshot),zero);
+  }
 
-  if(typedAssistant){
+  if(uiRegressions){
+    stage="restore authenticated pages after offline snapshot";
+    await navigateStyled(op,origin+"/boards/"+board);
+    await expect(op.getByRole("button",{name:"Share this board"})).toBeVisible(options);
+    await navigateStyled(np,origin+"/boards");
+    await expect(np.getByRole("button",{name:"Create board",exact:true})).toBeVisible(options);
+    stage="workspace UI regressions: authorize and start scenarios";
+    const results=await uiRegressionProof({board,owner,viewer:other,origin,authorize,connect,success,api,diagnostics,capture:async(name,page)=>page.screenshot({path:join(evidence,name+".png"),animations:"disabled"})});
+    await writeFile(join(evidence,"diagnostics","ui-regression-result.json"),JSON.stringify(results,null,2));
+    assert.equal(results.length,12);assert.ok(results.every(r=>r.status==="PASS"),"See ui-regression-result.json");
+    stage="atomic diagram MCP parity and deleted-folder recovery";
+    const diagramOwner=await account("Diagram Owner"),diagramEditor=await account("Diagram Editor");
+    const diagrams=await answerDiagramFollowupProof({owner:diagramOwner,editor:diagramEditor,origin,authorize,connect,success,api,diagnostics});
+    await writeFile(join(evidence,"diagnostics","answer-diagram-followup-result.json"),JSON.stringify(diagrams,null,2));
+    stage="pagination: create a fresh account and board";
+    const paginationOwner=await account("Pagination Owner");
+    const fresh=await api(paginationOwner.page,"boards",{title:"Fresh 501-ID fixture"});
+    assert.equal(fresh.status,201);
+    const paginationBoard=fresh.body.board_id,ids=Array.from({length:501},()=>randomUUID());
+    await Promise.all([op,np,diagramOwner.page,diagramEditor.page,paginationOwner.page].map(page=>page.goto("about:blank")));
+    stage="pagination: seed known IDs in closed disposable store";
+    const template=JSON.parse(await readFile(join(patchboard,"packages/jazz-schema/canvas-note-templates.json"),"utf8")).rectangle;
+    await offline(async db=>{
+      const tx=await db.serializableTransaction(tx=>{
+        ids.forEach((id,index)=>{
+          const payload=structuredClone(template);
+          Object.assign(payload,{id,graphUid:paginationBoard,label:{markdown:"Fixture "+index},content:{markdown:"Synthetic note"}});
+          payload.properties.nodePosition.position={x:(index%25)*400,y:Math.floor(index/25)*260};
+          tx.insert(app.canvasEntities,{boardId:paginationBoard,kind:"node",payload,version:1,updatedBy:paginationOwner.identity.accountId},{id});
+        });
+      });
+      await tx.wait({timeoutMs:10000});
+    });
+    stage="pagination: compare real native agent and external MCP";
+    await navigateStyled(paginationOwner.page,origin+"/boards");
+    await expect(paginationOwner.page.getByRole("button",{name:"Create board",exact:true})).toBeVisible(options);
+    const pagination=await canvasPaginationProof({owner:paginationOwner,board:paginationBoard,origin,expectedIds:ids,authorize,connect,success});
+    await writeFile(join(evidence,"diagnostics","canvas-pagination-result.json"),JSON.stringify(pagination,null,2));
+  }else if(typedAssistant){
     stage="typed assistant QA profile";
     await nativeTypedDataProof({board,owner,origin,authorize,connect,success,api});
   }else if(assistant){
@@ -1405,7 +1463,7 @@ try{
   }
 }catch(error){
   await diagnostics.failure(stage,error).catch(()=>console.error("BROWSER_DIAGNOSTIC_CAPTURE_FAILED",stage));
-  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,error?.name==="TimeoutError"?"TimeoutError":"Error");
+  console.error("PERSISTENT_TEXT_CATALOG_FAILURE",stage,JSON.stringify(safeException(error)));
   process.exitCode=1;
 }finally{
   for(const client of clientList)await client.close().catch(()=>{});

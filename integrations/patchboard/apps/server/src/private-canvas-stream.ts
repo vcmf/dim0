@@ -94,11 +94,11 @@ export function handlePrivateCanvasStream(
       }
     };
 
-    unsubscribe = db.subscribe(app.canvasEntities.where({ boardId }).limit(501), {
+    unsubscribe = db.subscribe(app.canvasEntities.where({ boardId }), {
       onUpdate: (rows) => {
         serial = serial.then(async () => {
           if (closed || !await recheck() || closed) return;
-          if (rows.length > 500 || res.writableLength > 2_000_000) {
+          if (res.writableLength > 2_000_000) {
             close();
             return;
           }

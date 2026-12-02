@@ -58,7 +58,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        journey: [passive-note, row-editing, assistant-parity, assistant-typed-qa]
+        journey: [passive-note, row-editing, assistant-parity, assistant-typed-qa, ui-regressions]
     defaults:
       run:
         working-directory: integrations/patchboard

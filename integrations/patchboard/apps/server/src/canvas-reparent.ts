@@ -117,8 +117,7 @@ export async function moveCanvasEntities(db: Db, boardId: string, actorId: strin
 
     const path = await resolveCanvasFolderPath(tx, boardId, command.parent_id);
     const parentId = path.at(-1)?.id ?? null;
-    const all = await tx.all(app.canvasEntities.where({ boardId }).limit(501));
-    if (all.length > 500) throw new CanvasInvalid("Canvas exceeds snapshot limit");
+    const all = await tx.all(app.canvasEntities.where({ boardId }));
     const rows = new Map(all.map(row => [row.id, projectCanvasEntity(row)]));
     for (const { entity_id, expected_version } of command.entities) {
       const entity = rows.get(entity_id);

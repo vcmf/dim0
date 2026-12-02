@@ -4,7 +4,7 @@ import {mkdtemp,readFile,readdir,rm,stat} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {chromium} from "@playwright/test";
-import {createBrowserDiagnostics,safeRequestPath,safeCallLog} from "./browser-diagnostics.mjs";
+import {createBrowserDiagnostics,safeRequestPath,safeCallLog,safeException} from "./browser-diagnostics.mjs";
 
 test("diagnostics strip URL credentials, opaque path components, queries and DOM values",()=>{
   assert.equal(safeRequestPath("https://user:password@fixture.invalid/patchboard-private/api/members/role?secret=hidden#private"),"/patchboard-private/api/members/role");
@@ -15,6 +15,16 @@ test("diagnostics strip URL credentials, opaque path components, queries and DOM
   assert.match(log,/element is not enabled/);
   assert.match(log,/getByRole/);
   for(const secret of ["sensitive text","password-secret","hidden-inner-text","user:password","token=hidden","fixture.invalid"])assert.ok(!log.includes(secret));
+});
+
+test("setup diagnostic preserves sanitized exception and relevant source locations",()=>{
+  const error=new TypeError("Store lock failed: 17; token=hidden-token");
+  error.stack="TypeError: hidden-token\n    at offline (file:///private/fixture/native-persistent-text-catalog-proof.mjs:198:12)";
+  const result=safeException(error);
+  assert.equal(result.type,"TypeError");
+  assert.deepEqual(result.stack,["native-persistent-text-catalog-proof.mjs:198:12"]);
+  assert.ok(!JSON.stringify(result).includes("hidden-token"));
+  assert.match(safeException(Error("Store lock failed: 17")).message,/Store lock failed: 17/);
 });
 
 test("real failed click writes sanitized evidence without masking the original failure",async()=>{

@@ -115,6 +115,7 @@ export type ToolName =
   | "get_note"
   | "link_notes"
   | "arrange_notes"
+  | "create_answer_diagram"
   | "navigate"
   | "create_folder"
   | "outline_generator"
@@ -145,6 +146,7 @@ export const ToolNameDescription: Record<ToolName, string> = {
   get_note: "Read note",
   link_notes: "Link notes",
   arrange_notes: "Arrange notes",
+  create_answer_diagram: "Create diagram",
   navigate: "Open folder",
   create_folder: "Create folder",
   outline_generator: "Generate outline",
@@ -184,6 +186,7 @@ export const ToolNameIcon: Record<ToolName, AppIconComponent> = {
   get_note: ReadNoteIcon,
   link_notes: LinkIcon,
   arrange_notes: TreeMapIcon,
+  create_answer_diagram: TreeMapIcon,
   navigate: FolderIcon,
   create_folder: FolderPlusActionIcon,
   image_description: ImageGenerationIcon,

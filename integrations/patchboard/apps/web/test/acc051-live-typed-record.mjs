@@ -106,7 +106,7 @@ export async function proveAcc051LiveTypedRecord({
     try{
       await connect();
       const tools=(await client.listTools()).tools.map(x=>x.name);
-      assert.equal(tools.length,25);
+      assert.equal(tools.length,26);
       assert.ok(tools.includes("write_note"));
       assert.ok(tools.includes("search_notes"));
       assert.ok(!tools.includes("patch_typed_record"));
@@ -161,7 +161,11 @@ export async function proveAcc051LiveTypedRecord({
     assert.ok(!readOnlyTools.includes("add_text_row"));
     assert.ok(viewerTools.includes("patch_typed_record"),
       "writer scoped but current viewer role cannot use it");
-    assert.equal(editorTools.length,28);
+    assert.equal(editorTools.length,29);
+    assert.ok(editorTools.includes("create_answer_diagram"),
+      "editor OAuth consent discovers atomic diagram creation");
+    assert.ok(!readOnlyTools.includes("create_answer_diagram"),
+      "read-only OAuth consent never discovers atomic diagram creation");
     assert.ok(editorTools.includes("write_note"));
     assert.ok(editorTools.includes("search_notes"));
     assert.ok(!readOnlyTools.includes("patch_typed_record"),

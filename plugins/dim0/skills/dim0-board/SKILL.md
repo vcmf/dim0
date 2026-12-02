@@ -66,6 +66,21 @@ in one folder; ungroup selected members without altering other memberships.
 Grouping changes style.groupIds, not coordinates or folder hierarchy.
 Move an entire group together or ungroup before splitting layers.
 
+## Atomically create a new diagram
+
+Prefer `create_answer_diagram` for a new bounded rectangle diagram. Supply
+`board_id`, explicit `parent_id` (folder UUID or null for root), stable
+`request_id`, `kind` (Mapify rooted tree or Schemify connected graph),
+2-12 nodes with fresh UUIDs, titles and Markdown, and 1-30 links with fresh
+UUIDs, source_id, target_id and label. Only link new nodes in that command.
+The server lays out and commits all nodes, links and receipt atomically.
+On an unknown outcome retry the entire identical command, not a new plan
+or request ID. Exact replay returns original entity IDs. Changed content
+under the same request ID conflicts. DIAGRAM_REQUEST_CANCELED is a
+terminal fenced request; never retry it as a new operation automatically.
+Use individual note/link/layout tools for specialized shapes or edits to
+existing entities.
+
 ## Arrange selected notes
 
 Use `arrange_notes` with `board_id`, 2–60 same-folder node IDs and current

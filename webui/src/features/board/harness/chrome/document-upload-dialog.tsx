@@ -1,4 +1,6 @@
-import { useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
+import { useCopy } from "@/i18n"
+import { AlertDialog, AlertDialogContent, AlertDialogTitle, AlertDialogDescription, AlertDialogFooter, AlertDialogCancel, AlertDialogAction } from "@/components/ui/alert-dialog"
 import { toast } from "sonner"
 import { useCanvasStore } from "@canvas-harness/react"
 import {
@@ -38,14 +40,16 @@ const ErrorIcon = () => <CancelStatusIcon className="size-4 text-destructive" />
  * toasts (same UX as prod) so a long PDF parse doesn't pin the modal.
  */
 const DocumentUploadDialogBody = ({
-  onOpenChange,
+  onOpenChange, confirmReplace,
 }: {
   onOpenChange: (open: boolean) => void
+  confirmReplace: (title: string) => Promise<boolean>
 }) => {
+  const { t } = useCopy()
   const store = useCanvasStore()
   const boardId = useBoardAppStore((s) => s.boardId)
   const rootId = useBoardAppStore((s) => s.rootId)
-  const parseDocument = useHarnessParseDocument(store, boardId, rootId)
+  const parseDocument = useHarnessParseDocument(store, boardId, rootId, confirmReplace)
   const userPlan = useAppStore((s) => s.userPlan)
 
   const jazz=import.meta.env.VITE_DIM0_JAZZ_CANVAS==="1"
@@ -125,10 +129,10 @@ const DocumentUploadDialogBody = ({
           onClick={() => onOpenChange(false)}
           disabled={submitting}
         >
-          Cancel
+          {t("Cancel")}
         </Button>
         <Button type="submit" disabled={!file || !boardId || submitting}>
-          {submitting ? "Parsing…" : "Upload & Parse"}
+          {t(submitting ? "Parsing…" : "Upload & Parse")}
         </Button>
       </div>
     </form>
@@ -141,16 +145,41 @@ const DocumentUploadDialogBody = ({
  * Notes + Links through `useHarnessParseDocument` so they land on
  * the canvas-harness store (the server has already persisted them).
  */
-export const DocumentUploadDialog = ({
-  open,
-  onOpenChange,
-}: DocumentUploadDialogProps) => (
-  <Dialog open={open} onOpenChange={onOpenChange}>
-    <DialogContent className="sm:max-w-md">
-      <DialogHeader>
-        <DialogTitle>Upload a document</DialogTitle>
-      </DialogHeader>
-      {open && <DocumentUploadDialogBody onOpenChange={onOpenChange} />}
-    </DialogContent>
-  </Dialog>
-)
+export const DocumentUploadDialog = ({ open, onOpenChange }: DocumentUploadDialogProps) => {
+  const { t } = useCopy()
+  const [replacement, setReplacement] = useState<string | null>(null)
+  const mounted = useRef(false)
+  const decision = useRef<((allow: boolean) => void) | null>(null)
+  const finish = useCallback((allow: boolean) => {
+    const resolve = decision.current
+    decision.current = null
+    setReplacement(null)
+    resolve?.(allow)
+  }, [])
+  const confirmReplace = useCallback((title: string) => new Promise<boolean>(resolve => {
+    if (!mounted.current || decision.current) { resolve(false); return }
+    decision.current = resolve
+    setReplacement(title)
+  }), [])
+  useEffect(() => { mounted.current=true; return () => { mounted.current=false; decision.current?.(false); decision.current=null } }, [])
+  return <>
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t("Upload a document")}</DialogTitle>
+        </DialogHeader>
+        {open && <DocumentUploadDialogBody onOpenChange={onOpenChange} confirmReplace={confirmReplace} />}
+      </DialogContent>
+    </Dialog>
+    <AlertDialog open={replacement !== null} onOpenChange={next => { if (!next) finish(false) }}>
+      <AlertDialogContent className="z-[70]">
+        <AlertDialogTitle>{t("Replace document?")}</AlertDialogTitle>
+        <AlertDialogDescription>{t("Replace {{title}}? This replaces its shared searchable text.", { title: replacement ?? "" })}</AlertDialogDescription>
+        <AlertDialogFooter>
+          <AlertDialogCancel onClick={() => finish(false)}>{t("Cancel")}</AlertDialogCancel>
+          <AlertDialogAction onClick={() => finish(true)}>{t("Replace document")}</AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  </>
+}

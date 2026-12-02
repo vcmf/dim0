@@ -29,5 +29,27 @@ for (const { label, make } of engineCases) {
         expect(await repo.listByBoard(scope.boardId)).toEqual([])
       } finally { engine.close() }
     })
+
+    it("keeps overlapping turns and their timestamps without restoring stale history", async () => {
+      const engine = await make()
+      try {
+        const a = new ChatRepo(engine), b = new ChatRepo(engine)
+        const scope = { subjectId: "subject", accountId: "actor", boardId: "board" }
+        const key = jazzChatKey(scope)
+        const u1 = jazzMessage(scope,"user","first"), a1 = jazzMessage(scope,"assistant","")
+        const u2 = jazzMessage(scope,"user","second"), a2 = jazzMessage(scope,"assistant","")
+        await Promise.all([a.mergeMessages(key,key,[u1,a1]), b.mergeMessages(key,key,[u2,a2])])
+        await b.mergeMessages(key,key,[u2,{...a2,content:{markdown:"second finished"}}])
+        await a.mergeMessages(key,key,[u1,{...a1,content:{markdown:"first finished"}}])
+        const messages = await b.getMessages(key)
+        expect(messages).toHaveLength(4)
+        expect(messages.find(m=>m.id===a2.id)?.content.markdown).toBe("second finished")
+        expect(messages.find(m=>m.id===a1.id)?.content.markdown).toBe("first finished")
+        expect(messages.find(m=>m.id===u1.id)?.createdAt).toBe(u1.createdAt)
+        expect(u1.createdAt).toBeTruthy()
+        expect(JSON.parse(jazzTurnContext("board","folder",[],"Board",{nodeId:"page",kind:"sheet"})).active_page).toEqual({id:"page",type:"sheet"})
+        expect(JSON.parse(jazzTurnContext("board",null,[],"Board",null)).active_page).toBeNull()
+      } finally { engine.close() }
+    })
   })
 }

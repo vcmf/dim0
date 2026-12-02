@@ -60,14 +60,20 @@ async function jsonRequest<T>(
     if(code==="APPLET_SOURCE_INVALID")throw new JazzCanvasApiError(response.status,operation,code,typeof body?.detail==="string"?body.detail.slice(0,600):undefined)
     // Surface only documented domain errors, never arbitrary server content.
     throw new JazzCanvasApiError(response.status, operation,
-      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE", "ENTITY_HAS_LINKS"].includes(code) ? code : undefined)
+      code && ["USE_MOVE_CANVAS_ENTITIES", "FOLDER_NOT_EMPTY", "FOLDER_TYPE_IMMUTABLE", "ENTITY_HAS_LINKS", "DIAGRAM_REQUEST_CANCELED"].includes(code) ? code : undefined)
   }
   return response.json() as Promise<T>
 }
 
-/** Fetch a bounded Jazz snapshot for the current authenticated board. */
+/** Fetch a complete Jazz snapshot for the current authenticated board. */
 export function loadJazzCanvas(boardId: string): Promise<JazzCanvasSnapshot> {
   return jsonRequest("load", "?board_id=" + encodeURIComponent(boardId))
+}
+
+/** Page assistant reads through the same bounded service as external MCP. */
+export function listJazzCanvasEntityPage(boardId: string, offset = 0, limit = 100) {
+  return jsonRequest<{ board_id: string; entities: JazzCanvasRecord[]; next_offset: number | null }>(
+    "list entities", "/page?" + new URLSearchParams({ board_id: boardId, offset: String(offset), limit: String(limit) }))
 }
 
 /** Receive the authenticated Jazz live-query snapshots over a same-origin SSE bridge.
@@ -235,10 +241,38 @@ export function groupJazzCanvasEntities(boardId: string, input: {
   return jsonRequest("group entities", "/group", { method: "POST", data: { board_id: boardId, ...input } })
 }
 
+export type JazzAnswerDiagramCommand = {
+  request_id:string; kind:"Mapify"|"Schemify"; parent_id:string|null;
+  nodes:{id:string;title:string;markdown:string}[];
+  links:{id:string;source_id:string;target_id:string;label:string}[];
+}
+
+export type JazzAnswerDiagramReceipt = {
+  receiptId:string;entities:{id:string;kind:"node"|"link";version:number;updatedBy:string}[];replayed:boolean
+}
+export type JazzAnswerDiagramResolution =
+  | {status:"committed";receipt:JazzAnswerDiagramReceipt}
+  | {status:"pending_original_folder"}
+  | {status:"canceled";receiptId:string;requestId:string}
+
+/** Resolve an exact pending command; no canvas entities are created.
+ * A missing target is fenced by a durable server receipt before retargeting.
+ */
+export function resolveJazzAnswerDiagram(boardId:string,command:JazzAnswerDiagramCommand) {
+  return jsonRequest<JazzAnswerDiagramResolution>(
+    "resolve answer diagram","/resolve-answer-diagram",{method:"POST",data:{board_id:boardId,...command}})
+}
+
+/** All nodes, links and layout plus receipt commit in one authorized Jazz transaction. */
+export function createJazzAnswerDiagram(boardId:string,command:JazzAnswerDiagramCommand) {
+  return jsonRequest<JazzAnswerDiagramReceipt>(
+    "create answer diagram","/create-answer-diagram",{method:"POST",data:{board_id:boardId,...command}})
+}
+
 /** Preview or commit the shared versioned board layout. */
 export function arrangeJazzNotes(boardId: string, input: {
   entities: { entity_id: string; expected_version: number }[];
-  direction?: "auto" | "LR" | "RL" | "TB" | "BT"; request_id: string; preview?: boolean;
+  direction?: "auto" | "LR" | "RL" | "TB" | "BT"; request_id: string; preview?: boolean; placement?: "below_content";
 }) {
   return jsonRequest("arrange notes", "/arrange", { method: "POST", data: { board_id: boardId, ...input } })
 }
