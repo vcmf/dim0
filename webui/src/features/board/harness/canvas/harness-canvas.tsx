@@ -21,6 +21,8 @@ import {
   Canvas,
   CanvasProvider,
   Minimap,
+  useNodes,
+  useSelection,
   type ArrowToolDefaults,
   type CanvasPointerEvent,
   type InkToolDefaults,
@@ -668,6 +670,20 @@ function HarnessCanvasInner({
 }: InnerProps) {
   const { t } = useCopy()
   const renderView = useRenderCustomNodeView()
+  const nodes = useNodes()
+  const selection = useSelection()
+  const scopeBoard = useBoardAppStore((s) => s.boardId)
+  const scopeRoot = useBoardAppStore((s) => s.rootId)
+  const canEdit = useBoardAppStore((s) => s.canEdit)
+  const ids = new Set(selection.map(String))
+  const hasRunnable = nodes.some((n) => ids.has(String(n.id)) && (n.type === "mini-app" || n.type === "applet"))
+  const formatKey = JSON.stringify([scopeBoard, scopeRoot, [...ids].sort()])
+  const [formatSelection, setFormatSelection] = useState<string | null>(null)
+  const formatting = hasRunnable && canEdit && formatSelection === formatKey
+  useEffect(() => { setFormatSelection(null) }, [formatKey, hasRunnable, canEdit])
+  const runnableFormat = hasRunnable && canEdit
+    ? { open: formatting, toggle: () => setFormatSelection(formatting ? null : formatKey) }
+    : undefined
   const isBoard = viewMode === "board"
   // Local boards retain device-only chrome even in a Jazz-enabled web build.
   const jazzMode = canCollab && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
@@ -739,7 +755,7 @@ function HarnessCanvasInner({
             />
           )}
           {!presenting && <HarnessViewportControls />}
-          <StyleSidebar />
+          {(!hasRunnable || formatting) && <StyleSidebar />}
           {canCollab && <RemoteCursors />}
           <EmptyBoardCoachmarks ready={ready} />
         </>
@@ -763,7 +779,7 @@ function HarnessCanvasInner({
               {boardActions}
             </div>
           </div>
-          {!presenting && <HarnessToolbar local={!canCollab} responsiveWeb />}
+          {!presenting && <HarnessToolbar local={!canCollab} responsiveWeb runnableFormat={runnableFormat} />}
         </div>
       ) : !canCollab && !isTauri() ? (
         <div className="pointer-events-none absolute inset-x-0 top-16 z-40">
@@ -778,11 +794,11 @@ function HarnessCanvasInner({
               {boardActions}
             </div>
           </div>
-          {!presenting && <HarnessToolbar local responsiveWeb />}
+          {!presenting && <HarnessToolbar local responsiveWeb runnableFormat={runnableFormat} />}
         </div>
       ) : (
         <>
-          {!presenting && <HarnessToolbar local={!canCollab} />}
+          {!presenting && <HarnessToolbar local={!canCollab} runnableFormat={runnableFormat} />}
           {!presenting && !isTauri() && (
             <BoardBreadcrumb
               local={!canCollab}

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react"
+import { useCopy } from "@/i18n"
 import {
   ChevronDownIcon,
   CircleClusterIcon,
@@ -16,6 +17,7 @@ import {
   ListViewIcon,
   NotepadIcon,
   PresentationIcon,
+  PropertyIcon,
   ShapesMenuIcon,
   SquareShapeIcon,
   TagIcon,
@@ -240,7 +242,8 @@ function FlaredTray({
 }
 
 
-export function HarnessToolbar({ local = false, responsiveWeb = false }: { local?: boolean; responsiveWeb?: boolean } = {}) {
+export function HarnessToolbar({ local = false, responsiveWeb = false, runnableFormat }: { local?: boolean; responsiveWeb?: boolean; runnableFormat?: { open: boolean; toggle: () => void } } = {}) {
+  const { t } = useCopy()
   const tool = useBoardAppStore((s) => s.tool)
   const setTool = useBoardAppStore((s) => s.setTool)
   const inkColor = useBoardAppStore((s) => s.inkColor)
@@ -593,6 +596,7 @@ export function HarnessToolbar({ local = false, responsiveWeb = false }: { local
       </>
       )}
 
+      {isBoard && runnableFormat && <Tooltip><TooltipTrigger asChild><button type="button" onClick={runnableFormat.toggle} aria-label={t("Format selected app")} aria-pressed={runnableFormat.open} className={runnableFormat.open ? activeClass : inactiveClass}><PropertyIcon className="size-4 shrink-0" /></button></TooltipTrigger><TooltipContent side="bottom" sideOffset={10}>{t("Format selected app")}</TooltipContent></Tooltip>}
       <HarnessToolbarMore local={local} />
     </FlaredTray>
   )
