@@ -14,6 +14,13 @@ const accountBoardKey = ({ accountId, boardId }: JazzNoteOutboxScope) =>
   JSON.stringify([accountId, boardId])
 
 
+const compareEntries = (a: JazzNoteOutboxRecord, b: JazzNoteOutboxRecord): number =>
+  a.entityId.localeCompare(b.entityId) ||
+  a.expectedVersion - b.expectedVersion ||
+  a.createdAt - b.createdAt ||
+  a.requestId.localeCompare(b.requestId)
+
+
 /** Persist immutable, account-scoped Markdown patches until Jazz confirms or conflicts. */
 export class JazzNoteOutbox {
   private readonly engine: StorageEngine
@@ -32,28 +39,34 @@ export class JazzNoteOutbox {
     patch: JazzNotePatch
   }): Promise<JazzNoteOutboxRecord> {
     const accountBoard = accountBoardKey(input)
-    const entries = await this.engine.list<JazzNoteOutboxRecord>("jazz_note_outbox", {
-      index: "by-account-board",
-      range: { lower: accountBoard, upper: accountBoard },
+    const id = JSON.stringify([input.accountId, input.boardId, input.entityId, input.requestId])
+    return this.engine.tx(["jazz_note_outbox"], async (tx) => {
+      if (await tx.get<JazzNoteOutboxRecord>("jazz_note_outbox", id)) {
+        throw new Error("Jazz note journal entry already exists")
+      }
+      const entries = await tx.list<JazzNoteOutboxRecord>("jazz_note_outbox", {
+        index: "by-account-board",
+        range: { lower: accountBoard, upper: accountBoard },
+      })
+      const entityEntries = entries.filter((entry) => entry.entityId === input.entityId)
+      const expectedVersion = entityEntries.length
+        ? Math.max(...entityEntries.map((entry) => entry.expectedVersion)) + 1
+        : input.baseVersion
+      const entry: JazzNoteOutboxRecord = {
+        id,
+        accountBoard,
+        accountId: input.accountId,
+        boardId: input.boardId,
+        entityId: input.entityId,
+        expectedVersion,
+        requestId: input.requestId,
+        patch: structuredClone(input.patch),
+        state: "pending",
+        createdAt: Date.now(),
+      }
+      await tx.put("jazz_note_outbox", entry)
+      return entry
     })
-    const entityEntries = entries.filter((entry) => entry.entityId === input.entityId)
-    const expectedVersion = entityEntries.length
-      ? Math.max(...entityEntries.map((entry) => entry.expectedVersion)) + 1
-      : input.baseVersion
-    const entry: JazzNoteOutboxRecord = {
-      id: JSON.stringify([input.accountId, input.boardId, input.entityId, input.requestId]),
-      accountBoard,
-      accountId: input.accountId,
-      boardId: input.boardId,
-      entityId: input.entityId,
-      expectedVersion,
-      requestId: input.requestId,
-      patch: structuredClone(input.patch),
-      state: "pending",
-      createdAt: Date.now(),
-    }
-    await this.engine.put("jazz_note_outbox", entry)
-    return entry
   }
 
 
@@ -64,8 +77,7 @@ export class JazzNoteOutbox {
       index: "by-account-board",
       range: { lower: key, upper: key },
     })
-    return entries.sort((a, b) => a.createdAt - b.createdAt ||
-      a.entityId.localeCompare(b.entityId) || a.expectedVersion - b.expectedVersion)
+    return entries.sort(compareEntries)
   }
 
 
@@ -74,17 +86,40 @@ export class JazzNoteOutbox {
     id: string
     version: number
     requestId?: string
+    previousVersion?: number
+    updatedBy?: string
   }): Promise<void> {
     if (receipt.id !== entry.entityId || receipt.version !== entry.expectedVersion + 1 ||
-        (receipt.requestId !== undefined && receipt.requestId !== entry.requestId)) {
+        (receipt.requestId !== undefined && receipt.requestId !== entry.requestId) ||
+        (receipt.previousVersion !== undefined && receipt.previousVersion !== entry.expectedVersion) ||
+        (receipt.updatedBy !== undefined && receipt.updatedBy !== entry.accountId)) {
       throw new Error("Jazz note patch receipt does not match the journal entry")
     }
-    await this.engine.delete("jazz_note_outbox", entry.id)
+    await this.engine.tx(["jazz_note_outbox"], async (tx) => {
+      const saved = await tx.get<JazzNoteOutboxRecord>("jazz_note_outbox", entry.id)
+      if (!saved) return
+      const key = accountBoardKey(saved)
+      const entries = (await tx.list<JazzNoteOutboxRecord>("jazz_note_outbox", {
+        index: "by-account-board",
+        range: { lower: key, upper: key },
+      })).filter((candidate) => candidate.entityId === saved.entityId).sort(compareEntries)
+      const sameEntry = saved.expectedVersion === entry.expectedVersion &&
+        saved.requestId === entry.requestId &&
+        saved.patch.content_markdown === entry.patch.content_markdown
+      if (saved.state !== "pending" || entries[0]?.id !== saved.id || !sameEntry) {
+        throw new Error("Jazz note patch receipt does not match the journal entry")
+      }
+      await tx.delete("jazz_note_outbox", saved.id)
+    })
   }
 
 
   /** Keep a stale draft available for recovery instead of rebasing over another writer. */
   async markConflict(entry: JazzNoteOutboxRecord): Promise<void> {
-    await this.engine.put("jazz_note_outbox", { ...entry, state: "conflict" })
+    await this.engine.tx(["jazz_note_outbox"], async (tx) => {
+      const saved = await tx.get<JazzNoteOutboxRecord>("jazz_note_outbox", entry.id)
+      if (!saved) return
+      await tx.put("jazz_note_outbox", { ...saved, state: "conflict" })
+    })
   }
 }

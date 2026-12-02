@@ -12,7 +12,7 @@ export async function runOfflineNoteProof({owner,board,origin,api,authorize,conn
   let noteId,baseline,committed,stage="create note";
   page.on("request",request=>{
     const url=new URL(request.url());
-    if(url.pathname==="/patchboard-private/api/canvas/patch")
+    if(["/patchboard-private/api/canvas/patch","/patchboard-private/api/canvas/update"].includes(url.pathname))
       requestTrace.push({url:url.pathname,method:request.method(),body:request.postDataJSON()});
   });
   const readNative=async(target=owner.page)=>{
@@ -20,6 +20,21 @@ export async function runOfflineNoteProof({owner,board,origin,api,authorize,conn
     assert.equal(result.status,200);
     return result.body.entities.find(entity=>entity.id===noteId);
   };
+  const readJournal=async(target,entityId)=>target.evaluate(async({boardId,accountId,entityId})=>{
+    const db=await new Promise((resolve,reject)=>{
+      const request=indexedDB.open("dim0");request.onerror=()=>reject(request.error);request.onsuccess=()=>resolve(request.result);
+    });
+    try{
+      const rows=await new Promise((resolve,reject)=>{
+        const tx=db.transaction("jazz_note_outbox","readonly");
+        const request=tx.objectStore("jazz_note_outbox").index("by-account-board")
+          .getAll(IDBKeyRange.only(JSON.stringify([accountId,boardId])));
+        request.onsuccess=()=>resolve(request.result.filter(row=>row.entityId===entityId));
+        request.onerror=()=>reject(request.error);
+      });
+      return rows.sort((a,b)=>a.expectedVersion-b.expectedVersion);
+    }finally{db.close();}
+  },{boardId:board,accountId:owner.identity.accountId,entityId});
   let mcp;
   try{
     stage="create an ordinary note through the native canvas";
@@ -64,6 +79,11 @@ export async function runOfflineNoteProof({owner,board,origin,api,authorize,conn
     });
     await expect.poll(()=>page.url(),options).toBe(origin+"/boards");
     await page.waitForTimeout(100);
+    const durableRows=await readJournal(page,noteId);
+    assert.equal(durableRows.length,1,"Offline edit was not durable before SPA unmount");
+    assert.equal(durableRows[0].expectedVersion,baseline.version);
+    assert.equal(durableRows[0].requestId.length>0,true);
+    assert.equal(durableRows[0].patch.content_markdown,editedBody);
     await expect.poll(async()=>{
       const current=await getEntity();return current.version===baseline.version&&current.payload.content.markdown===initialBody;
     },{timeout:10000}).toBe(true);
@@ -97,23 +117,14 @@ export async function runOfflineNoteProof({owner,board,origin,api,authorize,conn
     await reopened.goto(boardUrl);
     await expect(reopened.getByRole("button",{name:title,exact:true})).toBeVisible(options);
     const restoredText=await reopened.locator(".ProseMirror").innerText().catch(()=>"");
-    const restoredJournal=await reopened.evaluate(async({boardId,accountId})=>{
-      const db=await new Promise((resolve,reject)=>{
-        const request=indexedDB.open("dim0");request.onerror=()=>reject(request.error);request.onsuccess=()=>resolve(request.result);
-      });
-      try{return await new Promise((resolve,reject)=>{
-        const tx=db.transaction("jazz_note_outbox","readonly");
-        const request=tx.objectStore("jazz_note_outbox").index("by-account-board")
-          .getAll(IDBKeyRange.only(JSON.stringify([accountId,boardId])));
-        request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);
-      });}finally{db.close();}
-    },{boardId:board,accountId:owner.identity.accountId});
+    const restoredJournal=await readJournal(reopened,noteId);
+    assert.deepEqual(restoredJournal,durableRows,"Same-profile restart changed the durable request");
     console.log("OFFLINE_NOTE_RESTART_STATE",JSON.stringify({restoredText,restoredJournal,expected:editedBody}));
     await expect(reopened.locator(".ProseMirror").getByText(editedBody,{exact:true})).toBeVisible(options);
     const restoredBeforeCommit=await getEntity();
     assert.equal(restoredBeforeCommit.version,baseline.version);
     assert.equal(restoredBeforeCommit.payload.content.markdown,initialBody);
-    const draftPresent=1;
+    const draftPresent=restoredJournal.length;
     releaseFirstPatch();
     const attempted=await firstPatch;
     await expect.poll(()=>reopenedTrace.length,{timeout:30000,intervals:[300,500,1000]}).toBeGreaterThanOrEqual(2);
@@ -161,7 +172,8 @@ export async function runOfflineNoteProof({owner,board,origin,api,authorize,conn
       versionAfter:committed.version,writerBefore:baseline.updatedBy,writerAfter:committed.updatedBy,
       requestId:attempted.request.request_id,requestPayload:attempted.request,serverCommittedBeforeDroppedResponse:attempted.version,
       replayedVersion:replayed.version,exactlyOneVersionIncrement:committed.version===baseline.version+1,
-      durableBeforeUnmount:draftPresent===1,sameProfileRestart:true,independentMcpRead:true,pendingCountAfterReceipt:pendingCount,
+      sequenceLabel:"offline edit, online same-profile restart",durableBeforeUnmount:draftPresent===1,
+      sameProfileRestart:true,independentMcpRead:true,pendingCountAfterReceipt:pendingCount,
     });
     console.log("JAZZ_OFFLINE_NOTE_RESTART_PASS",JSON.stringify({boardId:board,noteId,versionBefore:baseline.version,versionAfter:committed.version,writer:committed.updatedBy,requestId:attempted.request.request_id,replayedVersion:replayed.version,durableBeforeUnmount:draftPresent}));
   }finally{
