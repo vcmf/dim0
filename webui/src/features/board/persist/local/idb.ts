@@ -81,6 +81,20 @@ export type MemoryKind = "user" | "feedback" | "project" | "reference"
  * soft-delete tombstone. `dirty`/`serverRev` are forward-compat for sync (Phase 7,
  * unused locally).
  */
+export type JazzNoteOutboxRecord = {
+  id: string
+  accountBoard: string
+  accountId: string
+  boardId: string
+  entityId: string
+  expectedVersion: number
+  requestId: string
+  patch: { content_markdown: string }
+  state: "pending" | "conflict"
+  createdAt: number
+}
+
+
 export type MemoryRecord = {
   id: string
   scope: MemoryScope
@@ -120,6 +134,7 @@ interface Dim0DB extends DBSchema {
   chunks: { key: string; value: ChunkRecord; indexes: { "by-board": string; "by-doc": string } }
   // Agent memory: board + global facts, listed per (scope, boardId) via `bucket`.
   memories: { key: string; value: MemoryRecord; indexes: { "by-bucket": string } }
+  jazz_note_outbox: { key: string; value: JazzNoteOutboxRecord; indexes: { "by-account-board": string } }
 }
 
 
@@ -127,7 +142,7 @@ export type Dim0Database = IDBPDatabase<Dim0DB>
 
 
 const DB_NAME = "dim0"
-const DB_VERSION = 8
+const DB_VERSION = 9
 
 
 // Minimal loose shapes for the upgrade loop (see the cast note in `upgrade`).

@@ -1,22 +1,49 @@
 import { useEffect, useRef } from "react"
+import { getLocalStores } from "@/features/local-stores"
 import { jazzBreadcrumbItems, type JazzBreadcrumbItem } from "./jazz-breadcrumb-model"
-import type { CanvasStore } from "@canvas-harness/core"
+import type { CanvasStore, Op } from "@canvas-harness/core"
 import type { BoardRole } from "@/features/board/api/get-board"
 import type { Graph } from "@/features/board/types/board"
 import { nodeToNote } from "../harness/convert/node-to-note"
 import { edgeToLink } from "../harness/convert/edge-to-link"
 import { applyGraphToStore } from "../harness/persist/snapshot-load"
+import { currentJazzIdentity } from "./jazz-auth-client"
+import { JazzNoteOutbox } from "./jazz-note-outbox"
+import type { JazzNoteOutboxScope } from "./jazz-note-outbox"
+import type { JazzNoteOutboxRecord } from "@/features/board/persist/local/idb"
 import {
   JazzCanvasApiError,
   createJazzCanvasEntity,
   deleteJazzCanvasEntity,
   loadJazzCanvas,
+  patchJazzCanvasMarkdown,
   splitJazzCanvasEntities,
   subscribeJazzCanvas,
   updateJazzCanvasEntity,
   type JazzCanvasRecord,
   type JazzCanvasSnapshot,
 } from "./jazz-canvas-api"
+
+
+const markdownNoteTypes = new Set([
+  "rectangle", "text", "sheet", "ellipse", "diamond", "soft-diamond", "tag",
+  "layered-circle", "layered-rectangle", "thought-cloud", "capsule", "layered-diamond", "slide",
+])
+
+
+const bodyPatchFrom = (
+  current: JazzCanvasRecord | undefined,
+  op: Extract<Op, { type: "node.update" }>,
+): { content_markdown: string } | null => {
+  const style = current?.kind === "node" && current.payload.type === "note"
+    ? current.payload.style : undefined
+  if (!current || current.kind !== "node" || current.payload.type !== "note" ||
+      !style || typeof style !== "object" || Array.isArray(style) ||
+      !markdownNoteTypes.has(String((style as Record<string, unknown>).type)) ||
+      Object.keys(op.patch).length !== 1 || !Object.hasOwn(op.patch, "content") ||
+      typeof op.patch.content !== "string") return null
+  return { content_markdown: op.patch.content }
+}
 
 
 type SyncCallbacks = {
@@ -29,10 +56,7 @@ type SyncCallbacks = {
 }
 
 
-/** Experimentally bind the Dim0 canvas to Jazz's authorized, live-backed data.
- * Local edits are CAS-serialized, so conflicting writes fail closed rather than
- * replacing another editor's content. This is NOT yet an offline outbox.
- */
+/** Bind the Dim0 canvas to Jazz and journal ordinary Markdown body edits offline. */
 export function useJazzCanvasSync(
   store: CanvasStore,
   boardId: string | null,
@@ -58,6 +82,51 @@ export function useJazzCanvasSync(
     let lastReadError = ""
     const dirty = new Set<string>()
     const versions = new Map<string, JazzCanvasRecord>()
+    type OutboxContext = { outbox: JazzNoteOutbox; scope: JazzNoteOutboxScope }
+    let outboxReady: Promise<OutboxContext> | null = null
+    const getOutbox = (): Promise<OutboxContext> => {
+      if (!outboxReady) {
+        outboxReady = Promise.all([currentJazzIdentity(), getLocalStores()])
+          .then(([identity, stores]) => {
+            if (!identity) throw new Error("Sign in is required to journal Jazz board edits")
+            const scope: JazzNoteOutboxScope = { accountId: identity.accountId, boardId }
+            return { outbox: new JazzNoteOutbox(stores.engine), scope }
+          })
+          .catch((error: unknown) => {
+            outboxReady = null
+            throw error
+          })
+      }
+      return outboxReady
+    }
+    let journalQueue: Promise<void> = Promise.resolve()
+
+    const pendingJournal = async (): Promise<JazzNoteOutboxRecord[]> => {
+      await journalQueue
+      const { outbox, scope } = await getOutbox()
+      return outbox.list(scope)
+    }
+
+    const journalBodyEdit = (id: string, patch: { content_markdown: string }, baseVersion: number): Promise<void> => {
+      const requestId = crypto.randomUUID()
+      const exactPatch = structuredClone(patch)
+      const operation = journalQueue.then(async () => {
+        const { outbox, scope } = await getOutbox()
+        await outbox.enqueue({
+          ...scope, entityId: id, baseVersion, requestId, patch: exactPatch,
+        })
+      })
+      journalQueue = operation.catch(() => {})
+      return operation
+    }
+
+    const conflictMessage = "Editing suspended. Another editor changed this note first. Your Markdown draft is saved on this device. Copy local draft before refreshing. No changes were automatically overwritten."
+    const suspendForConflict = (): void => {
+      if (disposed || accessClosed || blocked) return
+      blocked = true
+      callbacksRef.current.onRole("viewer")
+      callbacksRef.current.onError(conflictMessage)
+    }
 
     callbacksRef.current.onRole(null)
     callbacksRef.current.onContents?.([])
@@ -86,24 +155,38 @@ export function useJazzCanvasSync(
       return true
     }
 
-    /** Paint a full Jazz snapshot as remote operations to avoid write echoes. */
-    const applySnapshot = (snapshot: JazzCanvasSnapshot): void => {
+    /** Paint a Jazz snapshot overlaid with this account's recoverable local drafts. */
+    const applySnapshot = async (snapshot: JazzCanvasSnapshot): Promise<void> => {
       if (disposed || busy || dirty.size > 0 || blocked) return
+      const drafts = await pendingJournal()
+      if (disposed || busy || dirty.size > 0 || blocked || accessClosed) return
+      const hasConflict = drafts.some((row) => row.state === "conflict")
       const signature = snapshot.role + ":" + snapshot.entities
         .map(({ id, version }) => `${id}:${version}`).sort().join("|")
-      if (hydrated && signature === appliedSignature) return
+      if (hydrated && signature === appliedSignature && !hasConflict) return
       const { notes, links } = splitJazzCanvasEntities(snapshot)
       callbacksRef.current.onContents?.(jazzBreadcrumbItems(snapshot.entities))
       const inLayer = (item: Record<string, unknown>) =>
         (item.parentId ?? null) === rootId
-      const scopedNotes = notes.filter(inLayer)
+      const scopedNotes = notes.filter(inLayer).map((note) => structuredClone(note))
       const scopedLinks = links.filter(inLayer)
+      const noteById = new Map(scopedNotes.map((note) => [String(note.id), note]))
+      for (const draft of drafts) {
+        const note = noteById.get(draft.entityId)
+        if (!note || note.type !== "note") continue
+        const content = note.content
+        note.content = {
+          ...(content && typeof content === "object" && !Array.isArray(content)
+            ? content as Record<string, unknown> : {}),
+          markdown: draft.patch.content_markdown,
+        }
+      }
       const graph: Graph = {
         uid: boardId,
         type: "graph",
         nodes: scopedNotes as unknown as NonNullable<Graph["nodes"]>,
         edges: scopedLinks as unknown as NonNullable<Graph["edges"]>,
-        readonly: snapshot.role === "viewer",
+        readonly: snapshot.role === "viewer" || hasConflict,
         visibility: "private",
         createdAt: new Date(0).toISOString(),
       }
@@ -121,18 +204,67 @@ export function useJazzCanvasSync(
       appliedSignature = signature
       versions.clear()
       for (const record of snapshot.entities) versions.set(record.id, record)
-      callbacksRef.current.onRole(snapshot.role ?? "viewer")
+      if (!hasConflict) callbacksRef.current.onRole(snapshot.role ?? "viewer")
       if (!hydrated) {
         hydrated = true
         callbacksRef.current.onReady()
       }
+      if (hasConflict) suspendForConflict()
     }
 
     /** Persist only the latest state of each locally changed entity. */
     const flush = async (): Promise<void> => {
-      if (disposed || !hydrated || busy || blocked || dirty.size === 0) return
+      if (disposed || accessClosed || !hydrated || busy || blocked) return
       busy = true
+      let attempted = false
       try {
+        const queued = await pendingJournal()
+        const { outbox, scope } = await getOutbox()
+        if (disposed || accessClosed || blocked) return
+        if (queued.some((entry) => entry.state === "conflict")) {
+          suspendForConflict()
+          return
+        }
+        if (queued.length === 0 && dirty.size === 0) return
+        if (queued.length > 0) {
+          const identity = await currentJazzIdentity()
+          if (!identity || identity.accountId !== scope.accountId) {
+            closeRevokedBoard(new JazzCanvasApiError(401, "identity"))
+            return
+          }
+          attempted = true
+        }
+        for (const entry of queued) {
+          if (disposed || accessClosed || blocked) return
+          try {
+            const receipt = await patchJazzCanvasMarkdown(
+              boardId, entry.entityId, entry.expectedVersion, entry.requestId, entry.patch,
+            )
+            await outbox.acknowledge(entry, receipt)
+            if (!disposed && !accessClosed) versions.set(entry.entityId, receipt)
+          } catch (error) {
+            if (error instanceof JazzCanvasApiError && error.status === 409) {
+              await outbox.markConflict(entry)
+              suspendForConflict()
+            } else {
+              callbacksRef.current.onConnection?.("reconnecting")
+            }
+            if (error instanceof JazzCanvasApiError &&
+                (error.status === 401 || error.status === 403)) {
+              try { await loadJazzCanvas(boardId) }
+              catch (readError) { if (closeRevokedBoard(readError)) return }
+            }
+            return
+          }
+        }
+        if (disposed || accessClosed || blocked) return
+        await journalQueue
+        const remaining = await outbox.list(scope)
+        if (remaining.some((entry) => entry.state === "conflict")) {
+          suspendForConflict()
+          return
+        }
+        if (remaining.length > 0) return
         while (dirty.size > 0 && !disposed && !blocked) {
           const ids = [...dirty]
           dirty.clear()
@@ -147,7 +279,8 @@ export function useJazzCanvasSync(
           }
           ids.sort((a, b) => priority(a) - priority(b))
           for (const id of ids) {
-            if (disposed) return
+            if (disposed || accessClosed || blocked) return
+            attempted = true
             const current = versions.get(id)
             const node = nodeById.get(id)
             const edge = edgeById.get(id)
@@ -187,14 +320,19 @@ export function useJazzCanvasSync(
             }
           }
         }
+      } catch (error) {
+        if (!disposed && !accessClosed) {
+          callbacksRef.current.onConnection?.("reconnecting")
+          callbacksRef.current.onError(error instanceof Error ? error.message : "Unable to save the offline note draft")
+        }
       } finally {
         busy = false
-        if (!disposed && !blocked && dirty.size === 0) {
+        if (attempted && !disposed && !blocked && !accessClosed && dirty.size === 0) {
           // Read-after-write avoids regressing on an SSE snapshot captured
           // before this client finished its serial transaction(s).
           try {
             lastSnapshot = await loadJazzCanvas(boardId)
-            applySnapshot(lastSnapshot)
+            await applySnapshot(lastSnapshot)
           } catch (error) {
             if (!closeRevokedBoard(error)) {
               callbacksRef.current.onError(
@@ -206,13 +344,21 @@ export function useJazzCanvasSync(
       }
     }
 
+    const scheduleFlush = (): void => {
+      if (disposed) return
+      if (debounce) clearTimeout(debounce)
+      debounce = setTimeout(() => { void flush() }, 100)
+    }
+
     const onLocalChange = store.subscribe("change", (batch) => {
       // Undo/redo and durable subtree operations use "history" origin.
       // Only remote hydration is excluded from persistence.
       if (!hydrated || blocked || batch.origin === "remote") return
+      let hasGenericChanges = false
       for (const op of batch.ops) {
         if (op.type === "node.add" || op.type === "node.remove") {
           dirty.add(String(op.node.id))
+          hasGenericChanges = true
           if (op.type === "node.remove") {
             // CanvasStore may cascade incident edges without a separate edge
             // removal op; record their deletion explicitly in Jazz.
@@ -224,12 +370,26 @@ export function useJazzCanvasSync(
           }
         } else if (op.type === "edge.add" || op.type === "edge.remove") {
           dirty.add(String(op.edge.id))
-        } else if (op.type === "node.update" || op.type === "edge.update") {
+          hasGenericChanges = true
+        } else if (op.type === "node.update") {
+          const id = String(op.id)
+          const current = versions.get(id)
+          const patch = bodyPatchFrom(current, op)
+          if (patch && current) {
+            if (op.prev.content === patch.content_markdown) continue
+            void journalBodyEdit(id, patch, current.version).then(() => scheduleFlush()).catch((error: unknown) => {
+              callbacksRef.current.onError(error instanceof Error ? error.message : "Unable to save the offline note draft")
+            })
+          } else {
+            dirty.add(id)
+            hasGenericChanges = true
+          }
+        } else if (op.type === "edge.update") {
           dirty.add(String(op.id))
+          hasGenericChanges = true
         }
       }
-      if (debounce) clearTimeout(debounce)
-      debounce = setTimeout(() => { void flush() }, 100)
+      if (hasGenericChanges) scheduleFlush()
     })
 
     // An initial REST load prevents an upstream SSE proxy from blocking the
@@ -247,7 +407,8 @@ export function useJazzCanvasSync(
         callbacksRef.current.onConnection?.("live")
         if (!blocked && dirty.size === 0) {
           lastSnapshot = snapshot
-          applySnapshot(snapshot)
+          await applySnapshot(snapshot)
+          void flush()
         }
         lastReadError = ""
       } catch (error) {
@@ -269,7 +430,9 @@ export function useJazzCanvasSync(
       if (disposed || accessClosed) return
       callbacksRef.current.onConnection?.("live")
       lastSnapshot = snapshot
-      applySnapshot(snapshot)
+      void applySnapshot(snapshot).then(() => flush()).catch((error: unknown) => {
+        if (!disposed) callbacksRef.current.onError(error instanceof Error ? error.message : "Unable to restore the local note draft")
+      })
     }, (error) => {
       // A transient SSE disconnection is not fatal while authenticated REST
       // refresh is still available. The polling fallback keeps peers current.
