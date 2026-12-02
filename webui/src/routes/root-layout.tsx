@@ -27,9 +27,10 @@ import { AuthGraphTexture } from '@/features/signin/components/auth-graph-textur
 
 export function RootLayout() {
   const pathname = useRouterState({ select: (state) => state.location.pathname })
-  const localWebRoute = !isTauri() && (pathname === "/" || pathname === "/local" || pathname.startsWith("/local/"))
+  const desktop = isTauri()
+  const localWorkspaceRoute = pathname === "/" || pathname === "/local" || pathname.startsWith("/local/")
   const accountRoute = /^\/(signin|signup|jazz-signin)\/?$/.test(pathname)
-  const jazzRoute = accountRoute || localWebRoute ||
+  const jazzRoute = accountRoute || localWorkspaceRoute ||
     pathname.startsWith("/shared-view/") || pathname.startsWith("/share/join/") || pathname.startsWith("/jazz-invite/") ||
     pathname === "/boards" || pathname.startsWith("/boards/") ||
     pathname === "/settings" || pathname === "/settings/"
@@ -40,9 +41,19 @@ export function RootLayout() {
         <StyleDefaultsProvider>
           <JazzLocaleBootstrap active={!accountRoute} pathname={pathname} />
           <div className="relative h-dvh w-full overflow-hidden bg-background">
-            {accountRoute ? <><AuthBackground /><div className="absolute inset-0 grid place-items-center overflow-auto px-4"><Outlet /></div></> :
-              (localWebRoute || pathname === "/boards" || pathname.startsWith("/boards/") || pathname === "/settings" || pathname === "/settings/") ?
-                <JazzWorkspace pathname={pathname} /> : <Outlet />}
+            {!accountRoute && (localWorkspaceRoute || pathname === "/boards" || pathname.startsWith("/boards/") || pathname === "/settings" || pathname === "/settings/") ?
+              <JazzWorkspace pathname={pathname} desktop={desktop} /> :
+              desktop ? (
+                <div className="flex h-full min-h-0 flex-col">
+                  <div data-tauri-drag-region className="z-50 flex h-11 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 [.tauri-fullscreen_&]:hidden">
+                    <DesktopBrand />
+                    <div className="ml-auto flex items-center self-stretch"><WindowControls /></div>
+                  </div>
+                  <div className="relative min-h-0 flex-1 overflow-hidden">
+                    {accountRoute ? <><AuthBackground /><div className="absolute inset-0 grid place-items-center overflow-auto px-4"><Outlet /></div></> : <Outlet />}
+                  </div>
+                </div>
+              ) : accountRoute ? <><AuthBackground /><div className="absolute inset-0 grid place-items-center overflow-auto px-4"><Outlet /></div></> : <Outlet />}
             <Toaster position="top-right" closeButton />
           </div>
         </StyleDefaultsProvider>
@@ -53,23 +64,34 @@ export function RootLayout() {
   return <LegacyRootLayout pathname={pathname} />
 }
 
-/** Keep the same sidebar shell for Jazz routes without starting the legacy API. */
-function JazzWorkspace({ pathname }: { pathname: string }) {
+/** Render the Jazz board shell and reserve native window chrome on desktop without legacy API. */
+function JazzWorkspace({ pathname, desktop }: { pathname: string; desktop: boolean }) {
   const { t } = useCopy()
   const presenting = useBoardAppStore(s=>s.presentationMode)
   const [open,setOpen] = useState(false)
   useEffect(() => { if (presenting) setOpen(false) },[presenting])
   const isBoard = pathname.startsWith("/boards/")
   const isLocalBoard = pathname.startsWith("/local/") && pathname !== "/local/"
-  return <SidebarProvider open={!presenting && open} onOpenChange={setOpen} className="h-dvh min-h-0 overflow-hidden">
+  const workspace = <>
     {!presenting && <JazzWorkspaceSidebar />}
     <SidebarInset className="min-w-0 overflow-hidden">
-      {!presenting && !isBoard && <div className="absolute left-3 top-3 z-40 flex items-center gap-2">
+      {!desktop && !presenting && !isBoard && <div className="absolute left-3 top-3 z-40 flex items-center gap-2">
         <SidebarTrigger aria-label={t("Toggle Sidebar")} />
-        {isLocalBoard && <Link to="/local" className="rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">← {t("Boards")}</Link>}
+        {!presenting && isLocalBoard && <Link to="/local" className="rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">← {t("Boards")}</Link>}
       </div>}
       <div className="relative min-h-0 flex-1"><Outlet /></div>
     </SidebarInset>
+  </>
+  return <SidebarProvider open={!presenting && open} onOpenChange={setOpen} className={desktop ? "h-dvh min-h-0 overflow-hidden flex-col" : "h-dvh min-h-0 overflow-hidden"}>
+    {desktop ? <>
+      <div data-tauri-drag-region className="z-50 flex h-11 shrink-0 items-center gap-2 border-b border-sidebar-border bg-sidebar px-3 [.tauri-fullscreen_&]:hidden">
+        {!presenting && <><SidebarTrigger aria-label={t("Toggle Sidebar")} /><DesktopBrand /></>}
+        {!presenting && isLocalBoard && <Link to="/local" className="rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">← {t("Boards")}</Link>}
+        {!presenting && isBoard && <Link to="/boards" className="rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">← {t("Boards")}</Link>}
+        <div className="ml-auto flex items-center self-stretch"><WindowControls /></div>
+      </div>
+      <div className="flex min-h-0 w-full flex-1">{workspace}</div>
+    </> : workspace}
   </SidebarProvider>
 }
 

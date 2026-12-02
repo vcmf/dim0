@@ -6,6 +6,7 @@ import { toast } from "sonner"
 import { Button } from "@/components/ui/button"
 import { LogoutIcon } from "@/components/icons"
 import { signOutOfJazz } from "@/features/board/jazz/jazz-auth-client"
+import { isTauri } from "@/platform"
 
 
 /** End the board session before discarding private state and returning to sign-in. */
@@ -18,7 +19,7 @@ export function JazzLogoutButton() {
     try {
       await signOutOfJazz()
       resetSignedOutState(cache)
-      location.replace("/signin")
+      location.replace(isTauri() ? "/" : "/signin")
     } catch {
       toast.error(t("Could not sign out. Try again."))
       setBusy(false)
