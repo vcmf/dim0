@@ -121,6 +121,7 @@
   "Disconnection could not be confirmed. Retry disconnect to check the same request.": "Не удалось подтвердить отключение. Повторите попытку, чтобы проверить тот же запрос.",
   "Disconnect this client's board access? New MCP writes will be blocked. Disconnection is confirmed only after earlier writes have resolved.": "Отключить доступ клиента к доске? Новые записи MCP будут заблокированы. Отключение подтверждается только после завершения предыдущих записей.",
   "More actions": "Другие действия",
+  "Format selected app": "Оформление выбранного приложения",
   "Icons": "Значки",
   "Images": "Изображения",
   "Sub-board": "Вложенная доска",
