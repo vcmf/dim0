@@ -172,9 +172,17 @@ export function getJazzCanvasEntity(boardId: string, id: string): Promise<JazzCa
 }
 
 
+export type JazzCanvasPatchReceipt = JazzCanvasRecord & {
+  receiptId: string
+  eventId: string
+  previousVersion: number
+  replayed: boolean
+}
+
+
 /** Edit one markdown field with the same version and receipt contract as MCP. */
 export function patchJazzCanvasMarkdown(boardId: string, id: string, version: number, requestId: string,
-  patch: { label_markdown: string } | { content_markdown: string } | { applet_source:string }) {
+  patch: { label_markdown: string } | { content_markdown: string } | { applet_source:string }): Promise<JazzCanvasPatchReceipt> {
   return jsonRequest("patch", "/patch", { method: "POST", data: {
     board_id: boardId, entity_id: id, expected_version: version,
     request_id: requestId, field_patch: patch,
