@@ -612,9 +612,9 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
           // intentionally broader than the lib's `useIsPenActive()` (which
           // tracks stylus presence, a different concept).
           className={
-            tool === "ink" || tool === "eraser"
+            (tool === "ink" || tool === "eraser"
               ? "absolute inset-0 select-none [-webkit-touch-callout:none]"
-              : "absolute inset-0"
+              : "absolute inset-0") + (jazzEnabled && !isTauri() ? " isolate" : "")
           }
           onDragOver={onDragOver}
           onDrop={onDrop}
@@ -748,11 +748,9 @@ function HarnessCanvasInner({
       ) : (
         <ListView />
       )}
-      {/* The private web navigation and toolbar share one stacking context
-          below modal portals. Narrow windows put the scrollable tool tray
-          on its own row rather than covering navigation or board actions. */}
+      {/* The Jazz web board establishes an isolated stacking context: header is above rich-node surfaces, and document-portalled sheets/menus remain above the entire board. Narrow windows put the scrollable tool tray on its own row. */}
       {jazzWeb ? (
-        <div className="pointer-events-none absolute inset-x-0 top-0 z-40">
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]">
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             {!presenting && <>
               <SidebarTrigger aria-label={t("Toggle Sidebar")} className="pointer-events-auto shrink-0" />
