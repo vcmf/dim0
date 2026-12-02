@@ -28,6 +28,7 @@ import {answerDiagramFollowupProof} from "./helpers/answer-diagram-followup-proo
 import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
 import {sprintWorkspaceProof} from "./helpers/sprint-workspace-proof.mjs";
+import {runnableFormatProof} from "./helpers/runnable-format-proof.mjs";
 import {runOfflineNoteProof} from "./helpers/offline-note-proof.mjs";
 import {createBrowserDiagnostics,safeRequestPath,safeException} from "./helpers/browser-diagnostics.mjs";
 
@@ -156,7 +157,7 @@ async function account(role,persistent=false){
   });
   const page=await context.newPage();page.setDefaultTimeout(30000);
   diagnostics.watch(page,role,origin);
-  page.on("pageerror",()=>console.error("LOCAL_BROWSER_ERROR",role));
+  page.on("pageerror",error=>console.error("LOCAL_BROWSER_ERROR",role,process.argv.includes("--runnable-format")?safeException(error):""));
   page.on("response",r=>{const u=new URL(r.url());if(u.origin===origin && r.status()>=400)console.log("LOCAL_BROWSER_HTTP",r.status(),safeRequestPath(r.url()));});
   const cdp=await context.newCDPSession(page);await cdp.send("WebAuthn.enable");
   await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
@@ -1347,7 +1348,8 @@ try{
     stage="three-client passive note";
     await runPassiveNoteProof({owner,editor:other,viewer:await account("Viewer"),board,origin,api,save,evidence,diagnostics,browser:helium?"installed Helium "+browser.version():browser.version()});
   }else if(narrowChrome){
-    if(process.argv.includes("--sprint-workspace"))await sprintWorkspaceProof({browser,owner,board,origin,api,save,evidence});
+    if(process.argv.includes("--runnable-format"))await runnableFormatProof({browser,owner,board,origin,api,authorize,connect,success,save,evidence});
+    else if(process.argv.includes("--sprint-workspace"))await sprintWorkspaceProof({browser,owner,board,origin,api,save,evidence});
     else await runNarrowChrome(board,owner);
   }else if(restoreRehearsal){
     await runRestoreRehearsal(board,owner,other);
