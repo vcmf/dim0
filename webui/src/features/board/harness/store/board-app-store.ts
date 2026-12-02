@@ -1,4 +1,5 @@
 import { create } from "zustand"
+import type { JazzBreadcrumbItem } from "@/features/board/jazz/jazz-breadcrumb-model"
 import {
   type BoardBackgroundTexture,
   clearBoardBackground as persistClearBoardBackground,
@@ -83,6 +84,8 @@ export type BoardAppState = {
    * browse). The Share button is gated on `boardRole === "owner"`.
    */
   boardRole: "owner" | "member" | "viewer" | null
+  jazzBreadcrumbItems: JazzBreadcrumbItem[]
+  jazzConnection: "connecting" | "live" | "reconnecting"
   isLoading: boolean
 
   // Active canvas tool. `'select'` is default; the top-bar swaps it and the
@@ -153,6 +156,8 @@ export type BoardAppActions = {
   setBoardVisibility: (visibility: BoardAppState["boardVisibility"]) => void
   setCanEdit: (canEdit: boolean) => void
   setBoardRole: (role: BoardAppState["boardRole"]) => void
+  setJazzBreadcrumbItems: (items: JazzBreadcrumbItem[]) => void
+  setJazzConnection: (status: BoardAppState["jazzConnection"]) => void
   setIsLoading: (loading: boolean) => void
 
   setTool: (tool: string) => void
@@ -188,6 +193,8 @@ const initialState: BoardAppState = {
   boardVisibility: null,
   canEdit: true,
   boardRole: null,
+  jazzBreadcrumbItems: [],
+  jazzConnection: "connecting",
   isLoading: false,
   tool: "select",
   inkColor: DEFAULT_INK_COLOR,
@@ -220,6 +227,8 @@ export const useBoardAppStore = create<BoardAppState & BoardAppActions>((set, ge
       boardVisibility: null,
       canEdit: true,
       boardRole: null,
+      jazzBreadcrumbItems: [],
+      jazzConnection: "connecting",
       isLoading: false,
       tool: "select",
       viewMode: "board",
@@ -241,6 +250,8 @@ export const useBoardAppStore = create<BoardAppState & BoardAppActions>((set, ge
   setBoardVisibility: (visibility) => set({ boardVisibility: visibility }),
   setCanEdit: (canEdit) => set({ canEdit }),
   setBoardRole: (role) => set({ boardRole: role }),
+  setJazzBreadcrumbItems: (jazzBreadcrumbItems) => set({ jazzBreadcrumbItems }),
+  setJazzConnection: (jazzConnection) => set({ jazzConnection }),
   setIsLoading: (loading) => set({ isLoading: loading }),
 
   setTool: (tool) => set({ tool }),

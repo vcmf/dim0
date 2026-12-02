@@ -46,6 +46,24 @@ const CardOfflineBadge = ({ boardId }: { boardId: string }) => {
 }
 
 
+/** Shared original card chrome, independent of board transport. */
+export const boardCardFrame = `
+        bg-accent hover:bg-muted
+        transition-all
+        rounded-xl
+        text-card-foreground
+        border border-transparent hover:border-secondary-foreground
+        hover:ring-2 hover:ring-secondary-foreground/50
+        shadow-md hover:shadow-lg
+        cursor-pointer
+        w-64 h-60
+        flex flex-col justify-between
+        overflow-hidden
+        gap-1
+        p-1
+      `
+
+
 // Board card thumbnail component
 export const BoardCard = ({
   board
@@ -63,21 +81,7 @@ export const BoardCard = ({
 
   return (
     <div
-      className={`
-        bg-accent hover:bg-muted
-        transition-all
-        rounded-xl
-        text-card-foreground
-        border border-transparent hover:border-secondary-foreground
-        hover:ring-2 hover:ring-secondary-foreground/50
-        shadow-md hover:shadow-lg
-        cursor-pointer
-        w-64 h-60
-        flex flex-col justify-between
-        overflow-hidden
-        gap-1
-        p-1
-      `}
+      className={boardCardFrame}
       onClick={handleClick}
     >
       {

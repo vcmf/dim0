@@ -22,8 +22,7 @@ export const DEFAULT_MAX_TURNS = 30
 /**
  * Serialize a tool result to its FULL string for the log. No size cap here — the
  * loop stores results at full fidelity and shrinks a derived VIEW at assembly time
- * (`buildModelMessages`, tool-result-view.ts), so the just-produced result the
- * model is still acting on is never truncated. Only a genuinely absent result
+ * (`buildModelMessages`, tool-result-view.ts), so large pages can be projected to preserve every ID and the continuation token, while other large results may be capped. Only a genuinely absent result
  * (`undefined` → `JSON.stringify` yields `undefined`) becomes a sentinel, since a
  * bare-empty tool result makes some models end their turn; `null`, `""`, `0` etc.
  * are meaningful values and pass through unchanged.

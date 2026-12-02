@@ -1,3 +1,4 @@
+import { useCopy } from "@/i18n"
 import { useEffect, useMemo, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
 
@@ -6,18 +7,21 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
 import { getBillingSummary, type BillingSummary } from "@/features/user-settings/api/billing"
 import { TierBadge } from "@/features/user-settings/components/tier-badge"
+import { JazzAccountProfile } from "@/features/user-settings/components/jazz-account-profile"
 import { useAppStore } from "@/store"
 
 
 export function SettingsScreen() {
+  const { t } = useCopy()
   const navigate = useNavigate()
   const userEmail = useAppStore(s => s.userEmail)
   const userPlan = useAppStore(s => s.userPlan)
   const billingActive = useAppStore(s => s.billingActive)
+  const passkeyJazz = import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
   const [billingSummary, setBillingSummary] = useState<BillingSummary | null>(null)
 
   useEffect(() => {
-    if (!billingActive) return
+    if (!billingActive || passkeyJazz) return
 
     void (async () => {
       try {
@@ -27,7 +31,7 @@ export function SettingsScreen() {
         setBillingSummary(null)
       }
     })()
-  }, [billingActive])
+  }, [billingActive, passkeyJazz])
 
   const expiresAtLabel = useMemo(() => {
     if (!billingSummary?.cancel_at_period_end) return null
@@ -40,15 +44,17 @@ export function SettingsScreen() {
       <div className="mx-auto w-full max-w-4xl px-6 py-24 space-y-6">
         <Card>
           <CardHeader>
-            <CardTitle>Profile</CardTitle>
-            <CardDescription>Basic account details</CardDescription>
+            <CardTitle>{t("Profile")}</CardTitle>
+            <CardDescription>{passkeyJazz ? t("Passkey account and preferences") : "Basic account details"}</CardDescription>
           </CardHeader>
           <CardContent className="space-y-3">
-            <div className="flex items-center justify-between gap-4">
-              <span className="text-sm text-muted-foreground">Email</span>
-              <span className="text-sm font-medium">{userEmail}</span>
-            </div>
-            {billingActive ? (
+            {passkeyJazz ? <JazzAccountProfile /> : (
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-sm text-muted-foreground">Email</span>
+                <span className="text-sm font-medium">{userEmail}</span>
+              </div>
+            )}
+            {billingActive && !passkeyJazz ? (
               <div className="flex items-center justify-between gap-4">
                 <span className="text-sm text-muted-foreground">Current plan</span>
                 <div className="flex items-center gap-2">
@@ -64,7 +70,7 @@ export function SettingsScreen() {
           </CardContent>
         </Card>
 
-        {billingActive ? (
+        {billingActive && !passkeyJazz ? (
           <Card className="border-secondary-foreground/60 bg-gradient-to-br from-secondary-foreground/20 via-secondary-foreground/10 to-card">
             <CardHeader>
               <CardTitle>Billing</CardTitle>

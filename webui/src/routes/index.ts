@@ -1,3 +1,4 @@
+import { SharedViewLanding } from "@/features/board/data/shared-view-landing"
 // src/router/index.tsx
 import {
   createRouter,
@@ -29,6 +30,11 @@ import { ResetPasswordPage } from "@/features/signin/screens/reset-password"
 import { InstallScreen } from "@/features/install/screens/install-screen"
 import { ShareLandingScreen } from "@/features/sharing/screens/share-landing"
 import { LocalBoardScreen } from "@/features/board/local/local-board-screen"
+import { currentJazzIdentity } from "@/features/board/jazz/jazz-auth-client"
+import { JazzSessionUnavailable, JazzSessionCheckError } from "@/features/board/jazz/jazz-session-unavailable"
+import { JazzBoardsPage } from "@/features/board/jazz/jazz-boards-page"
+import { JazzDeviceBoardsPage } from "@/features/board/jazz/jazz-device-boards-page"
+import { JazzInviteLandingPage } from "@/features/board/jazz/jazz-invite-landing-page"
 
 
 export const rootRoute = createRootRoute({
@@ -70,11 +76,46 @@ const requireVerifiedAuth = async () => {
   }
 }
 
+/** For opt-in Jazz canvas boards, Patchboard passkeys replace Dim0 JWTs.
+ * The server still checks the actual board grant on every read/write.
+ */
+const requireBoardAuth = async ({ location }: { location: { href: string } }) => {
+  if (import.meta.env.VITE_DIM0_JAZZ_CANVAS !== "1") return requireVerifiedAuth()
+  try {
+    if (await currentJazzIdentity()) return
+  } catch {
+    // A failed network/session check is NOT a confirmed sign-out. Preserve
+    // the requested board URL and offer Retry without leaking cached content.
+    throw new JazzSessionCheckError()
+  }
+  throw redirect({ href: "/signin?next=" + encodeURIComponent(location.href) })
+}
+
 // auth pages (unguarded)
 const signinRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/signin",
   component: SigninPage,
+})
+
+const jazzSigninRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/jazz-signin",
+  beforeLoad: ({ location }) => { throw redirect({ href: "/signin" + location.searchStr, replace: true }) },
+})
+
+// A friend may arrive before sign-in. The signed-in Jazz server redeems the
+// fragment-borne secret; no legacy Dim0 token or account is required.
+const jazzInviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/jazz-invite/$id",
+  component: JazzInviteLandingPage,
+})
+
+const boardInviteRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/share/join/$id",
+  component: JazzInviteLandingPage,
 })
 
 // DEV-only spike: snapDOM whole-applet capture on WKWebView (throwaway — PR 0 of the
@@ -83,6 +124,12 @@ const captureSpikeRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/dev/capture-spike",
   component: CaptureSpikePage,
+})
+
+const savedViewRoute = createRoute({
+  getParentRoute: () => rootRoute,
+  path: "/shared-view/$boardId/$datasetId/$viewId",
+  component: SharedViewLanding,
 })
 
 const signupRoute = createRoute({
@@ -124,6 +171,7 @@ const indexRoute = createRoute({
   // missing OR stale/expired token is treated as logged-out (clear + fall
   // through) so the front door never bounces to /signin.
   beforeLoad: async () => {
+    if (import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1") return
     const token = getAccessToken()
     if (!token) return
     try {
@@ -170,8 +218,9 @@ export const DashboardUrl = "/boards"
 const dashboardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: DashboardUrl,
-  beforeLoad: requireVerifiedAuth,
-  component: DashboardScreen,
+  beforeLoad: requireBoardAuth,
+  errorComponent: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzSessionUnavailable : undefined,
+  component: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzBoardsPage : DashboardScreen,
 })
 
 // /boards/:id (protected). Surface routes (sheets/$noteId,
@@ -183,7 +232,8 @@ export const BoardUrl = "/boards/$id"
 const boardRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: BoardUrl,
-  beforeLoad: requireVerifiedAuth,
+  beforeLoad: requireBoardAuth,
+  errorComponent: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzSessionUnavailable : undefined,
   component: BoardScreen,
 })
 
@@ -265,7 +315,8 @@ export const SettingsUrl = "/settings"
 const settingsRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: SettingsUrl,
-  beforeLoad: requireVerifiedAuth,
+  beforeLoad: requireBoardAuth,
+  errorComponent: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzSessionUnavailable : undefined,
   component: SettingsScreen,
 })
 
@@ -304,7 +355,7 @@ const localDashboardRoute = createRoute({
   path: LocalDashboardUrl,
   // Same unified dashboard as `/boards`, but unguarded: a signed-out user lands
   // here and sees the on-device group only (the synced group needs an account).
-  component: DashboardScreen,
+  component: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzDeviceBoardsPage : DashboardScreen,
 })
 
 export const LocalBoardUrl = "/local/$boardId"
@@ -364,6 +415,10 @@ const routeTree = rootRoute.addChildren([
   ]),
   ...(import.meta.env.DEV ? [captureSpikeRoute] : []),
   signinRoute,
+  jazzSigninRoute,
+  jazzInviteRoute,
+  boardInviteRoute,
+  savedViewRoute,
   signupRoute,
   googleCallbackRoute,
   verifyEmailRoute,

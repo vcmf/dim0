@@ -1,0 +1,83 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { DatabaseSync } from "node:sqlite";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createJazz, sqlite } from "jazz-tools/backend";
+import { app } from "@patchboard/jazz-schema";
+import permissions from "@patchboard/jazz-schema/private.permissions.json" with { type: "json" };
+import guestPermissions from "@patchboard/jazz-schema/jazz.permissions.json" with { type: "json" };
+import { createCanvasFolder, createTypedCanvasNote } from "../src/canvas-note-create.ts";
+import { createCanvasEntity, getCanvasEntity, CanvasConflict, CanvasPermissionDenied, CanvasInvalid } from "../src/canvas-entity-service.ts";
+import { moveCanvasEntities, canvasReparentIdentity } from "../src/canvas-reparent.ts";
+import { CanvasPatchRequestConflict } from "../src/canvas-versioned-patch.ts";
+import { getSharedAppletState, saveSharedAppletState } from "../src/applet-state-service.ts";
+import { installGrantAdmissionLedger, admitVerifiedMcpGrant } from "../src/account-adapters/grant-admission.ts";
+import { beginProtectedMcpWriteLease, reconcileTerminatedCanvasWriteLease } from "../src/account-adapters/grant-write-drain.ts";
+
+process.env.JAZZ_APP_DIR = new URL("../../../packages/jazz-schema", import.meta.url).pathname;
+test("atomic reparent preserves IDs, content, links and applet state; denies stale or invalid moves; replays after restart", async () => {
+  for (const policy of [permissions, guestPermissions])
+    assert.deepEqual(policy.tables.canvasBatchReceipts, {read:"false",insert:"false",update:"false",delete:"false"});
+  const path = await mkdtemp(join(tmpdir(), "jazz-reparent-"));
+  const open = () => createJazz({app, permissions, store:sqlite({path}), authenticate:()=>null}).ready();
+  let server = await open();
+  const sql = new DatabaseSync(":memory:");
+  const boardId=randomUUID(), sibling=randomUUID(), owner=randomUUID(), viewer=randomUUID();
+  const placement=(title,parent_id=null)=>({id:randomUUID(),title,x:5,y:8,parent_id});
+  const move=(entities,parent_id,request_id=randomUUID())=>({entities:entities.map(({id,version})=>({entity_id:id,expected_version:version})),parent_id,request_id});
+  try {
+    let db=server.db;
+    for(const id of [boardId,sibling])await db.insert(app.boards,{title:"Move",ownerId:owner},{id}).wait({tier:"global"});
+    await db.insert(app.boardMembers,{boardId,userId:viewer,role:"viewer"}).wait({tier:"global"});
+    const outer=await createCanvasFolder(db,boardId,owner,placement("Outer"));
+    const inner=await createCanvasFolder(db,boardId,owner,placement("Inner",outer.id));
+    const other=await createCanvasFolder(db,sibling,owner,placement("Other board"));
+    const a=await createTypedCanvasNote(db,boardId,owner,{...placement("A"),markdown:"Alpha"});
+    const b=await createTypedCanvasNote(db,boardId,owner,{...placement("B"),markdown:"Beta"});
+    const applet=await createCanvasEntity(db,{boardId,actorId:owner,kind:"node",payload:{id:randomUUID(),graphUid:boardId,type:"note",version:1,style:{type:"applet"},content:{markdown:"<Widget />"}}});
+    const link=await createCanvasEntity(db,{boardId,actorId:owner,kind:"link",payload:{id:randomUUID(),graphUid:boardId,type:"link",version:1,source:a.id,target:b.id,style:{}}});
+    const state=await saveSharedAppletState(db,{boardId,actorId:owner,noteId:applet.id,expectedVersion:0,value:{count:7}});
+    const run=(input,actor=owner)=>moveCanvasEntities(db,boardId,actor,input);
+    const originals=[a,b,applet,link], input=move(originals,outer.id);
+    await assert.rejects(()=>run(move([a],outer.id)),CanvasInvalid);
+    await assert.rejects(()=>run(move([outer],inner.id)),CanvasInvalid);
+    await assert.rejects(()=>run(move([b],other.id)),CanvasPermissionDenied);
+    await assert.rejects(()=>run(input,viewer),CanvasPermissionDenied);
+    assert.deepEqual(await getCanvasEntity(db,boardId,viewer,a.id),a);
+    sql.exec("CREATE TABLE patchboard_oauth_grant(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,client_id TEXT NOT NULL,board_id TEXT NOT NULL,created_at_ms INTEGER NOT NULL,revoked_at_ms INTEGER)");
+    installGrantAdmissionLedger(sql);
+    const grant={id:randomUUID(),userId:owner,clientId:"move-test",boardId};
+    sql.prepare("INSERT INTO patchboard_oauth_grant(id,user_id,client_id,board_id,created_at_ms) VALUES(?,?,?,?,?)").run(grant.id,grant.userId,grant.clientId,grant.boardId,Date.now());
+    const admission=admitVerifiedMcpGrant(sql,grant,new Set(["board:read","board:write"]));
+    assert.ok(admission);
+    const identity=canvasReparentIdentity(boardId,owner,input);
+    const lease=beginProtectedMcpWriteLease(sql,admission,grant,{tool:"move_canvas_entities",identity});
+    assert.ok(lease);
+    const reconcile=()=>reconcileTerminatedCanvasWriteLease(sql,db,lease.id,{workerTerminated:true});
+    assert.deepEqual(await reconcile(),{status:"NO_RECEIPT",settled:false});
+    const receipt=await run(input);
+    assert.equal(receipt.replayed,false);
+    assert.equal(receipt.entities.length,4);
+    for(const old of originals){
+      const actual=await getCanvasEntity(db,boardId,viewer,old.id);
+      assert.deepEqual(actual,{...old,payload:{...old.payload,version:2,parentId:outer.id},version:2});
+    }
+    assert.deepEqual(await getSharedAppletState(db,boardId,viewer,applet.id),state);
+    assert.deepEqual(await run({...input,entities:[...input.entities].reverse()}),{...receipt,replayed:true});
+    await assert.rejects(()=>run({...input,request_id:randomUUID()}),CanvasConflict);
+    await assert.rejects(()=>run({...input,parent_id:inner.id}),CanvasPatchRequestConflict);
+    assert.equal((await db.all(app.canvasBatchReceipts.where({boardId}))).length,1);
+    sql.prepare("UPDATE patchboard_mcp_write_lease SET operation_identity=? WHERE id=?").run(JSON.stringify({...identity,fingerprint:"0".repeat(64)}),lease.id);
+    assert.deepEqual(await reconcile(),{status:"RECEIPT_MISMATCH",settled:false});
+    sql.prepare("UPDATE patchboard_mcp_write_lease SET operation_identity=? WHERE id=?").run(JSON.stringify(identity),lease.id);
+    assert.deepEqual(await reconcile(),{status:"PROVED_COMMITTED",settled:true});
+    await server.close();server=await open();db=server.db;
+    assert.deepEqual(await run(input),{...receipt,replayed:true});
+    assert.deepEqual(await getSharedAppletState(db,boardId,viewer,applet.id),state);
+    assert.equal((await getCanvasEntity(db,boardId,viewer,link.id)).payload.parentId,outer.id);
+    assert.equal((await db.all(app.canvasBatchReceipts.where({boardId}))).length,1);
+  } finally {sql.close();await server.close();await rm(path,{recursive:true,force:true});}
+});

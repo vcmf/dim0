@@ -5,6 +5,10 @@ on:
     branches:
       - main
       - "epic/**"
+      # Stacked Jazz access PRs must run the same checks before main.
+      - "review/**"
+      - "feat/jazz-mcp-tailscale-migration"
+      - "fix/jazz-route-shell-20261122"
   push:
     branches:
       - main
@@ -12,6 +16,24 @@ on:
 
 
 jobs:
+  jazz-member-directory:
+    name: Jazz member directory and legacy invite routing
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+
+      - name: Test member identity mapping and invitation redirects
+        run: >-
+          node --experimental-strip-types --test
+          integrations/patchboard/apps/server/test/member-directory.test.mjs
+          integrations/patchboard/apps/server/test/dim0-entry-location.test.mjs
+
   webui:
     name: webui (lint + tests)
     runs-on: ubuntu-latest
@@ -79,6 +101,12 @@ jobs:
       - name: E2E (local boards + agent, mocked provider)
         run: npm run e2e
         working-directory: webui
+
+      - name: E2E (local board chrome in Jazz-enabled build)
+        run: npm run e2e -- e2e/local.spec.ts --grep "keeps local board chrome"
+        working-directory: webui
+        env:
+          VITE_DIM0_JAZZ_CANVAS: "1"
 
   backend:
     name: backend (ruff + unit tests)

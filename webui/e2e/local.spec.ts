@@ -68,6 +68,60 @@ test.describe("local-only boards (no account, frontend-only)", () => {
   })
 
 
+  test("keeps local board chrome separate and interactive at supported widths", async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 900 })
+    await page.goto("/local")
+    await createLocalBoard(page)
+    const boardUrl = page.url()
+    const longTitle = "Long local board title for narrow mobile viewport acceptance"
+    await page.goto("/local")
+    // Rename via the dashboard before opening the board so the test cannot
+    // accidentally seed a title through the breadcrumb under test.
+    await deviceGroup(page).getByRole("heading", { name: "Untitled board" }).dispatchEvent("dblclick")
+    const input = deviceGroup(page).getByRole("textbox")
+    await input.fill(longTitle)
+    await input.press("Enter")
+    await expect(deviceGroup(page).getByText(longTitle, { exact: true })).toBeVisible()
+    await page.goto(boardUrl)
+
+    for (const width of [360, 430, 1440]) {
+      await page.setViewportSize({ width, height: 900 })
+      expect(await page.evaluate(() => innerWidth)).toBe(width)
+
+      const breadcrumb = page.getByRole("navigation", { name: "Breadcrumb" })
+      const title = breadcrumb.getByText(longTitle, { exact: true })
+      const toolbar = page.getByRole("toolbar", { name: "Board toolbar" })
+      const deviceBadge = page.getByText("On device", { exact: true })
+      const moreActions = page.getByRole("button", { name: "More actions" })
+
+      await expect(title).toBeVisible()
+      await expect(toolbar).toBeVisible()
+      await expect(deviceBadge).toBeVisible()
+      await expect(moreActions).toBeVisible()
+      await expect(page.getByRole("button", { name: "Sign out", exact: true })).toHaveCount(0)
+
+      const rects = await Promise.all([title, toolbar, deviceBadge].map(control => control.boundingBox()))
+      for (const rect of rects) {
+        expect(rect).not.toBeNull()
+        expect(rect!.x).toBeGreaterThanOrEqual(0)
+        expect(rect!.x + rect!.width).toBeLessThanOrEqual(width + 1)
+      }
+      for (let i = 0; i < rects.length; i++) {
+        for (let j = i + 1; j < rects.length; j++) {
+          const a = rects[i]!, b = rects[j]!
+          expect(a.x < b.x + b.width && a.x + a.width > b.x &&
+            a.y < b.y + b.height && a.y + a.height > b.y).toBe(false)
+        }
+      }
+
+      await moreActions.click()
+      await expect(page.getByRole("menu")).toBeVisible()
+      await page.keyboard.press("Escape")
+      await expect(page.getByRole("menu")).toHaveCount(0)
+    }
+  })
+
+
   test("a local session never calls the board/chat backend", async ({ page }) => {
     const backendHits: string[] = []
     page.on("request", (req) => {

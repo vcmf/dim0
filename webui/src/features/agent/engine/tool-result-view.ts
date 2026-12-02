@@ -41,6 +41,30 @@ export const SKILL_CEILING_CHARS = 200_000
 
 type ToolMessage = Extract<LlmMessage, { role: "tool" }>
 
+/** Preserve the page's continuation and every ID when the raw record page
+ * exceeds the normal context budget. Never crop structured pagination JSON.
+ * The authoritative log and the MCP/REST response remain unchanged.
+ */
+function projectCanvasPage(message:ToolMessage,toolName:string):ToolMessage {
+  if(toolName!=="list_canvas_entities"||message.content.length<=BULKY_RESULT_CHARS)return message
+  try{
+    const page=JSON.parse(message.content) as {board_id?:unknown;entities?:unknown;next_offset?:unknown}
+    const idPattern=/^(?:[a-f0-9]{32}|[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12})$/i
+    if(typeof page.board_id!=="string"||!idPattern.test(page.board_id)||
+      !Array.isArray(page.entities)||page.entities.length>500||
+      !(page.next_offset===null||(Number.isSafeInteger(page.next_offset)&&Number(page.next_offset)>=0)))return message
+    const ids=page.entities.map((entity:unknown)=>{
+      if(!entity||typeof entity!=="object"||!("id" in entity)||typeof entity.id!=="string"||!idPattern.test(entity.id))throw Error("Invalid canvas ID")
+      return entity.id
+    })
+    // 500 UUID strings take at most 19,501 characters; the envelope fits 20k.
+    const content=JSON.stringify({board_id:page.board_id,next_offset:page.next_offset,entity_ids:ids,projection:"ids_only",
+      details:"Use get_canvas_entity for full records."})
+    if(content.length<=RESULT_CEILING_CHARS)return {...message,content}
+  }catch{/* Non-page/legacy/error content follows the normal policy. */}
+  return message
+}
+
 
 /** Metadata the view needs about a tool message, resolved from the tool that ran. */
 export interface ToolMsgMeta {
@@ -114,26 +138,27 @@ export function buildModelMessages(
 ): LlmMessage[] {
   // One pass: resolve meta once per tool message (a message is addressed once) and
   // record bulkiness, so `metaOf` isn't called twice per message per turn.
-  const cache = new Map<string, { meta: ToolMsgMeta; bulky: boolean }>()
+  const cache = new Map<string, { meta: ToolMsgMeta; bulky: boolean; view:ToolMessage }>()
   const bulkyIds: string[] = []
   for (const m of messages) {
     if (m.role !== "tool") continue
     const meta = metaOf(m)
-    const bulky = !meta.keepFull && m.content.length > BULKY_RESULT_CHARS
-    cache.set(m.toolCallId, { meta, bulky })
+    const view=projectCanvasPage(m,meta.toolName)
+    const bulky = !meta.keepFull && view.content.length > BULKY_RESULT_CHARS
+    cache.set(m.toolCallId, { meta, bulky, view })
     if (bulky) bulkyIds.push(m.toolCallId)
   }
   const recentBulky = new Set(bulkyIds.slice(-KEEP_RECENT_TOOL_RESULTS))
 
   return messages.map((m) => {
     if (m.role !== "tool") return m
-    const { meta, bulky } = cache.get(m.toolCallId)!
+    const { meta, bulky, view } = cache.get(m.toolCallId)!
     const ceiling = meta.keepFull ? SKILL_CEILING_CHARS : RESULT_CEILING_CHARS
-    if (!bulky) return capped(m, ceiling) // small (never hits it) or keepFull skill
+    if (!bulky) return capped(view, ceiling) // small (never hits it) or keepFull skill
     // Bulky: keep while recent OR not-yet-shown (so it's seen ≥ once), then elide.
     if (recentBulky.has(m.toolCallId) || !shownBulky.has(m.toolCallId)) {
       shownBulky.add(m.toolCallId)
-      return capped(m, ceiling)
+      return capped(view, ceiling)
     }
     return { role: "tool", toolCallId: m.toolCallId, toolName: m.toolName, content: clearedResultText(meta.toolName) }
   })

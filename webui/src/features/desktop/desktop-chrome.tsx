@@ -4,14 +4,14 @@ import { cn } from "@/lib/utils"
 
 
 /**
- * App identity for the desktop title bar — the Dim0 tree mark + wordmark, mirroring
+ * App identity for the desktop title bar — the SashAI wordmark, mirroring
  * the web sidebar header. `pointer-events-none` so it's part of the drag region
  * (mousedown falls through to the bar, which carries `data-tauri-drag-region`).
  */
 export const DesktopBrand = () => (
   <div className="pointer-events-none flex select-none items-center gap-1.5">
     <img src="/dim0.svg" alt="" className="size-5 shrink-0" />
-    <span className="text-sm font-semibold text-foreground">Dim0</span>
+    <span className="text-sm font-semibold text-foreground">SashAI</span>
   </div>
 )
 

@@ -1,5 +1,8 @@
+import { useCopy } from "@/i18n"
+import { JazzLogoutButton } from "@/features/signin/components/jazz-logout-button"
 import { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { useNavigate } from "@tanstack/react-router"
+import { toast } from "sonner"
 import { LocalBoardUrl } from "@/routes"
 import { isTauri } from "@/platform"
 import { useQueryClient } from "@tanstack/react-query"
@@ -18,6 +21,8 @@ import {
   Canvas,
   CanvasProvider,
   Minimap,
+  useNodes,
+  useSelection,
   type ArrowToolDefaults,
   type CanvasPointerEvent,
   type InkToolDefaults,
@@ -50,9 +55,12 @@ import { applyContentToStore } from "@/features/board/persist/local/apply-conten
 import { getLocalStores } from "@/features/local-stores"
 import { saveLocalThumbnail } from "@/features/board/local/save-local-thumbnail"
 import { setBoardPersistenceRef } from "@/features/board/persist/local/board-persistence-ref"
+import { NativeBoardDataControl } from "@/features/board/data/native-board-data"
 import { ShareButton } from "@/features/sharing/share-button"
 import { BoardKindBadge } from "@/features/board/components/board-kind-badge"
 import { BoardBreadcrumb } from "@/features/board/components/breadcrumb/board-breadcrumb"
+import { SidebarTrigger } from "@/components/ui/sidebar"
+import { JazzBoardBreadcrumb } from "@/features/board/components/breadcrumb/jazz-board-breadcrumb"
 import { useBoardAppStore } from "../store/board-app-store"
 import { createBoardStore } from "../store/create-board-store"
 import { adaptEdgeColors, adaptNodeColors, applyColorsToEdgeStyle } from "../theme/color-adapter"
@@ -76,6 +84,9 @@ import { CUSTOM_NODE_TYPES } from "./custom-node-types"
 import { useLocalPresence } from "./use-local-presence"
 import { useWsCollab } from "./use-ws-collab"
 import { useBoardSyncV2 } from "./use-board-sync-v2"
+import { useJazzPresence } from "@/features/board/jazz/use-jazz-presence"
+import { JazzCollabStatus } from "../chrome/collab-status"
+import { useJazzCanvasSync } from "@/features/board/jazz/use-jazz-canvas-sync"
 import { useHistoryBatchIds } from "./use-history-batch-ids"
 import { browserAgentActiveFor, useSyncEngine } from "./use-sync-engine"
 import { useThumbnailCapture } from "./use-thumbnail-capture"
@@ -123,6 +134,9 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
     storeRef.current = createBoardStore({ nodeTypes: [...boardNodeTypes] })
   }
   const store = storeRef.current
+  // Explicit opt-in until the entire backend and auth cutover is verified.
+  // A Jazz board must not mount the legacy WS or v2 oplog in parallel.
+  const jazzEnabled = !local && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
 
   const tool = useBoardAppStore((s) => s.tool)
   const viewMode = useBoardAppStore((s) => s.viewMode)
@@ -235,7 +249,9 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
   const styleMemory = useStyleMemory(store)
   useStampNewEdges(store, boardId, rootId)
   useStampNewNodes(store, boardId, rootId)
-  useSidebarContentsSync(store, boardId)
+  // The existing sidebar cache reads IndexedDB, not Jazz. Do not make it
+  // claim a Jazz-backed projection until its list provider has migrated.
+  useSidebarContentsSync(store, jazzEnabled ? null : boardId)
   useBlockFolderCopy(store)
   useHarnessApplyMindMap(store, boardId, rootId, ready)
   useHydrateIconNodes(store, boardId, rootId, ready)
@@ -245,7 +261,7 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
   useThumbnailCapture(
     store,
     boardId,
-    ready && (!local || !rootId),
+    ready && !jazzEnabled && (!local || !rootId),
     theme.minimap,
     local ? saveLocalThumbnail : undefined,
   )
@@ -274,20 +290,73 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
     [local, syncEngine],
   )
   useLocalSearchIndex(store, agentLocalIndexes)
-  useLocalDocIndex(boardId ?? "", agentLocalIndexes)
-  useDocNodeCascade(store, boardId ?? "", agentLocalIndexes)
+  useLocalDocIndex(boardId ?? "", agentLocalIndexes && !jazzEnabled)
+  useDocNodeCascade(store, boardId ?? "", agentLocalIndexes && !jazzEnabled)
 
-  useWsCollab(store, boardId, ready && !local && !v2, rootId)
+  useJazzCanvasSync(store, boardId, jazzEnabled, rootId ?? null, {
+    onContents: items => useBoardAppStore.getState().setJazzBreadcrumbItems(items),
+    onConnection: status => useBoardAppStore.getState().setJazzConnection(status),
+    onRole: (role) => {
+      if (role === null) {
+        setReady(false)
+        setIsLoading(true)
+      }
+      setBoardRole(role)
+      setCanEdit(role === "owner" || role === "member")
+    },
+    onAccessRemoved: (status) => {
+      setCanEdit(false)
+      setBoardRole(null)
+      setReady(false)
+      setIsLoading(true)
+      window.location.replace(status === 401 ? "/signin" : "/boards?access=removed")
+    },
+    onReady: () => {
+      setIsLoading(false)
+      setReady(true)
+      setBoardVisibility("private")
+      if (boardId) {
+        void fetch(`/patchboard-private/api/board?board_id=${encodeURIComponent(boardId)}`, {
+          credentials: "include", cache: "no-store",
+        }).then((response) => response.ok ? response.json() : Promise.reject(response.status))
+          .then((data: { title?: string }) => setBoardLabel(data.title ?? "Jazz board"))
+          .catch(() => setBoardLabel("Jazz board"))
+      }
+    },
+    onError: (error) => {
+      console.error("[jazz-canvas]", error)
+      toast.error(error, {
+        id: "jazz-canvas-status",
+        duration: error.includes("Editing suspended") ? Infinity : 6000,
+        action: error.includes("Editing suspended") ? {
+          label: "Copy local draft",
+          onClick: () => {
+            try {
+              // Explicit user action only: copy a recoverable JSON snapshot
+              // without overwriting the newer Jazz revision on the server.
+              const draft = JSON.stringify({ boardId,
+                nodes: store.getAllNodes(), edges: store.getAllEdges() }, null, 2)
+              void navigator.clipboard.writeText(draft)
+                .then(() => toast.success("Local board draft copied. Save it before reloading."))
+                .catch(() => toast.error("Clipboard unavailable. Keep this tab open."))
+            } catch { toast.error("Could not copy the draft. Keep this tab open.") }
+          },
+        } : undefined,
+      })
+      setIsLoading(false)
+    },
+  })
+  useWsCollab(store, boardId, ready && !local && !v2 && !jazzEnabled, rootId)
   // Fail-closed until the coordinator resolves the role from the ticket: unknown
   // role (null) → no edit affordances / no owner-only Share. Keyed on the board
   // (not rootId), so folder navigation within a board never resets a resolved role.
   useEffect(() => {
-    if (v2) {
+    if (v2 && !jazzEnabled) {
       setCanEdit(false)
       setBoardRole(null)
     }
-  }, [boardId, v2, setCanEdit, setBoardRole])
-  useBoardSyncV2(store, boardId, ready && v2, rootId ?? null, (role) => {
+  }, [boardId, v2, jazzEnabled, setCanEdit, setBoardRole])
+  useBoardSyncV2(store, boardId, ready && v2 && !jazzEnabled, rootId ?? null, (role) => {
     // v2 skips the REST hydrate, so this is where the real role lands (from the
     // collab ticket). Grant edit rights only to owner/member (positive check →
     // fail-closed for null / any future non-editor role); viewers stay read-only.
@@ -295,6 +364,7 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
     setCanEdit(role === "owner" || role === "member")
   })
   useLocalPresence(store, wrapRef, ready)
+  useJazzPresence(store, boardId ?? null, rootId ?? null, jazzEnabled && ready)
 
   const { handleCreateDrag } = useCreateHandlers(store, boardId, rootId, styleMemory)
   // Recompute every render — NOT memoized on `styleMemory`. The memory
@@ -433,6 +503,9 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
   // Hydrate on scope change. `cancelled` guards against late-arriving loads
   // when the user navigates rapidly between boards.
   useEffect(() => {
+    // Jazz owns this board's whole hydration lifecycle; never let a late
+    // syncEngine registry result reset its ready state.
+    if (jazzEnabled) return
     if (!boardId) {
       setReady(false)
       return
@@ -528,7 +601,7 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
     return () => {
       cancelled = true
     }
-  }, [boardId, rootId, store, local, v2, syncEngine, setIsLoading, setCanEdit, setBoardRole, setBoardLabel, setBoardVisibility])
+  }, [boardId, rootId, store, local, jazzEnabled, v2, syncEngine, setIsLoading, setCanEdit, setBoardRole, setBoardLabel, setBoardVisibility])
 
   return (
     <CanvasProvider store={store}>
@@ -541,9 +614,9 @@ export function HarnessCanvas({ local = false }: { local?: boolean } = {}) {
           // intentionally broader than the lib's `useIsPenActive()` (which
           // tracks stylus presence, a different concept).
           className={
-            tool === "ink" || tool === "eraser"
+            (tool === "ink" || tool === "eraser"
               ? "absolute inset-0 select-none [-webkit-touch-callout:none]"
-              : "absolute inset-0"
+              : "absolute inset-0") + (jazzEnabled && !isTauri() ? " isolate" : "")
           }
           onDragOver={onDragOver}
           onDrop={onDrop}
@@ -582,6 +655,7 @@ type InnerProps = {
 }
 
 
+/** Render the active canvas view and arrange board chrome for each client mode. */
 function HarnessCanvasInner({
   theme,
   tool,
@@ -594,13 +668,44 @@ function HarnessCanvasInner({
   onDoubleClick,
   onRenderer,
 }: InnerProps) {
+  const { t } = useCopy()
   const renderView = useRenderCustomNodeView()
+  const nodes = useNodes()
+  const selection = useSelection()
+  const scopeBoard = useBoardAppStore((s) => s.boardId)
+  const scopeRoot = useBoardAppStore((s) => s.rootId)
+  const canEdit = useBoardAppStore((s) => s.canEdit)
+  const ids = new Set(selection.map(String))
+  const hasRunnable = nodes.some((n) => ids.has(String(n.id)) && (n.type === "mini-app" || n.type === "applet"))
+  const formatKey = JSON.stringify([scopeBoard, scopeRoot, [...ids].sort()])
+  const [formatSelection, setFormatSelection] = useState<string | null>(null)
+  const formatting = hasRunnable && canEdit && formatSelection === formatKey
+  useEffect(() => { setFormatSelection(null) }, [formatKey, hasRunnable, canEdit])
+  const runnableFormat = hasRunnable && canEdit
+    ? { open: formatting, toggle: () => setFormatSelection(formatting ? null : formatKey) }
+    : undefined
   const isBoard = viewMode === "board"
+  // Local boards retain device-only chrome even in a Jazz-enabled web build.
+  const jazzMode = canCollab && import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1"
   // Hide non-essential chrome (toolbar, viewport controls, minimap)
   // during presentation so the canvas reads as a clean slide. Other
   // already-self-hiding chrome (readonly chip, top-right strip) stays
   // managed by their own components.
   const presenting = useBoardAppStore((s) => s.presentationMode)
+  const jazzWeb = jazzMode && !isTauri()
+  const boardActions = (
+    <>
+      {canCollab && <HarnessPeerChip />}
+      <HarnessReadonlyChip />
+      {/* Local boards have no collab chrome, so surface an explicit
+          "On device" badge so they're not mistaken for synced. */}
+      {!canCollab && <BoardKindBadge kind="local-only" />}
+      {jazzMode && !presenting && <JazzLogoutButton />}
+      {canCollab && (jazzMode ? <JazzCollabStatus /> : <HarnessCollabStatus />)}
+      {canCollab && jazzMode && <NativeBoardDataControl />}
+      {canCollab && <ShareButton jazz={jazzMode} />}
+    </>
+  )
   return (
     <>
       {isBoard ? (
@@ -650,7 +755,7 @@ function HarnessCanvasInner({
             />
           )}
           {!presenting && <HarnessViewportControls />}
-          <StyleSidebar />
+          {(!hasRunnable || formatting) && <StyleSidebar />}
           {canCollab && <RemoteCursors />}
           <EmptyBoardCoachmarks ready={ready} />
         </>
@@ -659,37 +764,52 @@ function HarnessCanvasInner({
       ) : (
         <ListView />
       )}
-      {/*
-        Always-mounted chrome: toolbar (with view dropdown), save
-        status badge, slide-related surfaces. NodeSurfaceHost stays
-        mounted everywhere so the modal editor opens from any view.
-      */}
-      {!presenting && <HarnessToolbar local={!canCollab} />}
-      {/* Unified location bar: [Board] › … › [Leaf ✎]. Web mounts it here as a
-          canvas overlay, above the surface backdrop so it stays crisp +
-          interactive while a sheet is open; desktop renders it in the reserved
-          title bar (see SidebarLabel), which the backdrop never covers. */}
-      {!presenting && !isTauri() && (
-        <BoardBreadcrumb
-          local={!canCollab}
-          className="absolute left-14 top-4 z-[60] max-w-[calc(100vw-8rem)]"
-        />
+      {/* The Jazz web board establishes an isolated stacking context: header is above rich-node surfaces, and document-portalled sheets/menus remain above the entire board. Narrow windows put the scrollable tool tray on its own row. */}
+      {jazzWeb ? (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]">
+          <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+            {!presenting && <>
+              <SidebarTrigger aria-label={t("Toggle Sidebar")} className="pointer-events-auto shrink-0" />
+              <a href="/boards" className="pointer-events-auto rounded-md border bg-background/80 px-3 py-2 text-xs font-medium backdrop-blur">
+                ← {t("Boards")}
+              </a>
+              <JazzBoardBreadcrumb className="pointer-events-auto min-w-0 flex-1 max-md:basis-32 xl:max-w-[calc(50%_-_27rem)]" />
+            </>}
+            <div className="pointer-events-auto ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-2 xl:max-w-[calc(50%_-_18rem)]">
+              {boardActions}
+            </div>
+          </div>
+          {!presenting && <HarnessToolbar local={!canCollab} responsiveWeb runnableFormat={runnableFormat} />}
+        </div>
+      ) : !canCollab && !isTauri() ? (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-40">
+          <div className="flex min-w-0 items-center gap-2 px-3 py-3">
+            {!presenting && (
+              <BoardBreadcrumb
+                local
+                className="pointer-events-auto min-w-0 flex-1"
+              />
+            )}
+            <div className="pointer-events-auto flex shrink-0 items-center gap-2">
+              {boardActions}
+            </div>
+          </div>
+          {!presenting && <HarnessToolbar local responsiveWeb runnableFormat={runnableFormat} />}
+        </div>
+      ) : (
+        <>
+          {!presenting && <HarnessToolbar local={!canCollab} runnableFormat={runnableFormat} />}
+          {!presenting && !isTauri() && (
+            <BoardBreadcrumb
+              local={!canCollab}
+              className="absolute left-14 top-4 z-[60] max-w-[calc(100vw-8rem)]"
+            />
+          )}
+          <div className="absolute right-3 top-3 z-50 flex items-center gap-2">
+            {boardActions}
+          </div>
+        </>
       )}
-      {/*
-        Top-right chrome row: save status + share button live in one
-        flex container so they never overlap (z-stack collisions cost
-        us once already). Each child decides whether to render itself
-        — the container is invisible when empty.
-      */}
-      <div className="absolute right-3 top-3 z-50 flex items-center gap-2">
-        {canCollab && <HarnessPeerChip />}
-        <HarnessReadonlyChip />
-        {/* Local boards have no collab chrome, so surface an explicit
-            "On device" badge so they're not mistaken for synced. */}
-        {!canCollab && <BoardKindBadge kind="local-only" />}
-        {canCollab && <HarnessCollabStatus />}
-        {canCollab && <ShareButton />}
-      </div>
       <NodeSurfaceHost />
       <SlidesSheet />
       <PresentationOverlay />
