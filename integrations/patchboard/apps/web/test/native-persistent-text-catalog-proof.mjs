@@ -27,12 +27,15 @@ import {canvasPaginationProof} from "./helpers/canvas-pagination-proof.mjs";
 import {answerDiagramFollowupProof} from "./helpers/answer-diagram-followup-proof.mjs";
 import {nativeAssistantProof} from "./helpers/native-assistant-proof.mjs";
 import {runPassiveNoteProof} from "./helpers/passive-note-proof.mjs";
+import {sprintWorkspaceProof} from "./helpers/sprint-workspace-proof.mjs";
+import {runOfflineNoteProof} from "./helpers/offline-note-proof.mjs";
 import {createBrowserDiagnostics,safeRequestPath,safeException} from "./helpers/browser-diagnostics.mjs";
 
 const restoreRehearsal=process.argv.includes("--restore");
 const presentation=process.argv.includes("--presentation");
 const narrowChrome=process.argv.includes("--narrow-chrome");
 const passiveNote=process.argv.includes("--passive-note");
+const offlineNote=process.argv.includes("--offline-note");
 const rowEditing=process.argv.includes("--row-editing");
 const assistant=process.argv.includes("--assistant");
 const uiRegressions=process.argv.includes("--ui-regressions");
@@ -83,6 +86,7 @@ Object.assign(env,{CI:"1",PATCHBOARD_PRIVATE_ROOT:storeRoot,PATCHBOARD_PRIVATE_D
   PATCHBOARD_PRIVATE_PORT:String(backendPort),PATCHBOARD_OAUTH_CI_RESTART:typedAssistant?"1":"0",PATCHBOARD_QA_TYPED_RECORD:typedAssistant?"1":"0",PATCHBOARD_QA_HTTPS_TEXT_TABLE:"0",PATCHBOARD_PERSISTENT_TEXT_CATALOG:"0",PATCHBOARD_PERSISTENT_FILTERED_SHARING:"0",PATCHBOARD_PERSISTENT_MCP_TABLE_CREATE:"0",PATCHBOARD_PERSISTENT_NATIVE_ROW_EDITING:"0",PATCHBOARD_ACC051_INFLIGHT_QA:"0",
   PATCHBOARD_PRIVATE_DIM0_ONLY:"1",VITE_DIM0_JAZZ_CANVAS:"1",VITE_DIM0_QA_NATIVE_SAVED_VIEW:"0",VITE_DIM0_QA_NATIVE_CATALOG_READONLY:"0",VITE_DIM0_PERSISTENT_TEXT_CATALOG:"1",VITE_DIM0_PERSISTENT_FILTERED_SHARING:"0",VITE_DIM0_PERSISTENT_NATIVE_ROW_EDITING:rowEditing?"1":"0",DIM0_JAZZ_PUBLIC_HOST:hostname,APP_PORT:String(uiPort),NODE_EXTRA_CA_CERTS:cert});
 const jobs=[];
+const persistentContexts=new Set();
 const sleep=ms=>new Promise(r=>setTimeout(r,ms));
 function launch(command,args,cwd,extra={}){
   const child=spawn(command,args,{cwd,env:{...env,...extra},detached:true,stdio:["ignore","pipe","pipe"]});
@@ -140,8 +144,12 @@ const api=(page,path,data)=>page.evaluate(async({path,data})=>{
     ...(data===undefined?{}:{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)})});
   return {status:r.status,body:await r.json()};
 },{path,data});
-async function account(role){
-  const context=await browser.newContext({viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]});
+async function account(role,persistent=false){
+  const userDataDir=persistent?join(root,"offline-note-browser-profile"):undefined;
+  const context=userDataDir
+    ? await chromium.launchPersistentContext(userDataDir,{headless:true,viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]})
+    : await browser.newContext({viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]});
+  if(userDataDir)persistentContexts.add(context);
   await context.route("**/*",route=>{
     const u=new URL(route.request().url());
     return u.origin===origin||["data:","blob:"].includes(u.protocol)?route.continue():route.abort();
@@ -177,7 +185,24 @@ async function account(role){
   const identity=await diagnostics.step(page,role+" signup: verify signed-in identity",null,async()=>{
     const result=(await api(page,"me")).body;assert.ok(result.signedIn);return result;
   });
-  return {context,page,identity};
+  return {context,page,identity,userDataDir};
+}
+async function restartOwnerProfile(owner){
+  await owner.context.close();persistentContexts.delete(owner.context);
+  const context=await chromium.launchPersistentContext(owner.userDataDir,{headless:true,viewport:{width:1440,height:900},ignoreHTTPSErrors:true,serviceWorkers:"block",permissions:["clipboard-read","clipboard-write"]});
+  persistentContexts.add(context);
+  await context.route("**/*",route=>{
+    const u=new URL(route.request().url());
+    return u.origin===origin||["data:","blob:"].includes(u.protocol)?route.continue():route.abort();
+  });
+  const page=await context.newPage();page.setDefaultTimeout(30000);
+  diagnostics.watch(page,"Owner restarted",origin);
+  page.on("pageerror",()=>console.error("LOCAL_BROWSER_ERROR","Owner restarted"));
+  page.on("response",response=>{const u=new URL(response.url());if(u.origin===origin&&response.status()>=400)console.log("LOCAL_BROWSER_HTTP",response.status(),safeRequestPath(response.url()));});
+  const cdp=await context.newCDPSession(page);await cdp.send("WebAuthn.enable");
+  await cdp.send("WebAuthn.addVirtualAuthenticator",{options:{protocol:"ctap2",transport:"internal",hasResidentKey:true,hasUserVerification:true,isUserVerified:true,automaticPresenceSimulation:true}});
+  owner.context=context;owner.page=page;
+  return page;
 }
 async function stopClosedStore(){
   assert.equal(backend.child.exitCode,null);
@@ -1211,7 +1236,7 @@ let stage="startup";
 try{
   await execute("pnpm",["auth:migrate:private"],patchboard);
   await startBackend(presentation||restoreRehearsal||narrowChrome||passiveNote||rowEditing?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0",presentation||restoreRehearsal||narrowChrome||passiveNote?"1":"0");await startFrontend();browser=await chromium.launch(helium?{headless:false,executablePath:"/Applications/Helium.app/Contents/MacOS/Helium",args:["--no-first-run","--no-default-browser-check","--disable-background-networking"]}:{headless:true});
-  const owner=await account("Owner"),other=(assistant||typedAssistant||narrowChrome)?null:await account(passiveNote||rowEditing?"Editor":"Second account"),op=owner.page,np=other?.page;
+  const owner=await account("Owner",offlineNote),other=(assistant||typedAssistant||narrowChrome)?null:await account(passiveNote||rowEditing||offlineNote?"Editor":"Second account"),op=owner.page,np=other?.page;
   if(other)assert.notEqual(owner.identity.id,other.identity.id);
   stage="create native board: submit and verify POST 201";
   const createdBoard=op.waitForResponse(r=>r.url().endsWith("/api/boards")&&r.request().method()==="POST");
@@ -1229,7 +1254,7 @@ try{
   assert.equal((await api(op,"records/views?board_id="+board)).status,404);
   await expect(op.getByRole("button",{name:"Open board Data"})).toHaveCount(0);
   }
-  if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote){
+  if(!typedAssistant&&!assistant&&!narrowChrome&&!passiveNote&&!offlineNote){
     stage="offline snapshot of newly created board";
     if(uiRegressions)await np.goto("about:blank");
     const initialSnapshot=await snapshot(board,op);
@@ -1314,13 +1339,16 @@ try{
     await nativeAssistantProof({board,owner,viewer:await account("Assistant Viewer"),origin,authorize,connect,success,api,
       importedLegacyId:legacyMcp.note_id});
     console.log("NATIVE_LEGACY_MIGRATION_PASS",JSON.stringify({legacyNativeAndMcpCreate:true,offlineCli:true,imported:2,secondRunDuplicates:0,originalReceiptReplay:true,exactNativeMcpReadback:true}));
+  }else if(offlineNote){
+    await runOfflineNoteProof({owner,editor:other,board,origin,api,authorize,connect,success,save,evidence,restartOwner:()=>restartOwnerProfile(owner)});
   }else if(rowEditing){
     await runNativeRowEditing(board,owner,other,await account("Viewer"));
   }else if(passiveNote){
     stage="three-client passive note";
     await runPassiveNoteProof({owner,editor:other,viewer:await account("Viewer"),board,origin,api,save,evidence,diagnostics,browser:helium?"installed Helium "+browser.version():browser.version()});
   }else if(narrowChrome){
-    await runNarrowChrome(board,owner);
+    if(process.argv.includes("--sprint-workspace"))await sprintWorkspaceProof({browser,owner,board,origin,api,save,evidence});
+    else await runNarrowChrome(board,owner);
   }else if(restoreRehearsal){
     await runRestoreRehearsal(board,owner,other);
   }else if(presentation){
@@ -1467,6 +1495,7 @@ try{
   process.exitCode=1;
 }finally{
   for(const client of clientList)await client.close().catch(()=>{});
+  for(const context of persistentContexts)await context.close().catch(()=>{});
   await browser?.close().catch(()=>{});
   for(const job of jobs)await stop(job);
   await new Promise(resolve=>tls.close(resolve));

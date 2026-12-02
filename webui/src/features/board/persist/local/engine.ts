@@ -26,6 +26,7 @@ export type Collection =
   | "documents"
   | "chunks"
   | "memories"
+  | "jazz_note_outbox"
 
 
 /** A primary or index key: a scalar, or a compound (array) key. */

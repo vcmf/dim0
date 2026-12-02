@@ -33,6 +33,7 @@ import { LocalBoardScreen } from "@/features/board/local/local-board-screen"
 import { currentJazzIdentity } from "@/features/board/jazz/jazz-auth-client"
 import { JazzSessionUnavailable, JazzSessionCheckError } from "@/features/board/jazz/jazz-session-unavailable"
 import { JazzBoardsPage } from "@/features/board/jazz/jazz-boards-page"
+import { JazzDeviceBoardsPage } from "@/features/board/jazz/jazz-device-boards-page"
 import { JazzInviteLandingPage } from "@/features/board/jazz/jazz-invite-landing-page"
 
 
@@ -170,7 +171,7 @@ const indexRoute = createRoute({
   // missing OR stale/expired token is treated as logged-out (clear + fall
   // through) so the front door never bounces to /signin.
   beforeLoad: async () => {
-    if (import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1") throw redirect({ to: "/boards" })
+    if (import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1") return
     const token = getAccessToken()
     if (!token) return
     try {
@@ -354,7 +355,7 @@ const localDashboardRoute = createRoute({
   path: LocalDashboardUrl,
   // Same unified dashboard as `/boards`, but unguarded: a signed-out user lands
   // here and sees the on-device group only (the synced group needs an account).
-  component: DashboardScreen,
+  component: import.meta.env.VITE_DIM0_JAZZ_CANVAS === "1" ? JazzDeviceBoardsPage : DashboardScreen,
 })
 
 export const LocalBoardUrl = "/local/$boardId"
