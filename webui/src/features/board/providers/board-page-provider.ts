@@ -11,6 +11,7 @@ import { useBoardAppStore } from "@/features/board/harness/store/board-app-store
 import { makeBatch } from "@/features/board/harness/make-batch"
 import { noteToNode, type NoteNodeData } from "../harness/convert/note-to-node"
 import { createDefaultNote, type Note } from "../types/note"
+import { createJazzPageProvider } from "./jazz-page-provider"
 
 
 /**
@@ -21,6 +22,8 @@ import { createDefaultNote, type Note } from "../types/note"
  * `parentId` unset so the new page is top-level.
  */
 export interface BoardPageProviderConfig {
+  /** Select the authorized backing store; omitted keeps the local provider. */
+  runtime?: "local" | "jazz"
   /** Graph (board) the editor lives in. All page CRUD is scoped to it. */
   boardId: string
   /** ID of the note the editor is currently editing (i.e. potential parent). */
@@ -133,6 +136,9 @@ function writeSheetNode(node: Node, layer: string | null, boardId: string): bool
 export function createBoardPageProvider(
   config: BoardPageProviderConfig,
 ): PageProvider {
+  if (config.runtime === "jazz") {
+    return createJazzPageProvider(config)
+  }
   const { boardId, onNavigate } = config
 
   // A short-lived whole-board cache: `list` runs per keystroke and `get` misses

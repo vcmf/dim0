@@ -35,6 +35,8 @@ notebooks.exclude/
 # Ignore Codex files
 .codex/
 SKILL.md
+# Package-local skill is intentionally published with the Dim0 plugin.
+!plugins/dim0/skills/dim0-board/SKILL.md
 .codex
 
 # Local design / working notes — keep on disk, never publish.
@@ -44,8 +46,15 @@ next-steps.md
 # internal design/planning docs — local only
 dev-docs/
 
+# Private preview ZIPs contain the current endpoint and are never committed.
+integrations/dim0-mcp-plugin/dist/
+
 # signing secrets — never commit
 *.p12
 *.p8
 *.cer
 *.certSigningRequest
+
+# Native Data-panel source (not runtime data).
+!webui/src/features/board/data/
+!webui/src/features/board/data/**

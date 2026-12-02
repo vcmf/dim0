@@ -61,7 +61,7 @@ export function BoardsHome({
       )}
 
       <div className="mx-auto max-w-5xl p-4 space-y-10">
-        <Section
+        <BoardCatalogueSection
           title="On this device"
           hint="Private to this browser — no account needed"
           footer={
@@ -70,11 +70,11 @@ export function BoardsHome({
               : null
           }
         >
-          <CardCell>
+          <BoardCatalogueCell>
             <NewLocalBoardCard onClick={() => void handleCreateLocal()} />
-          </CardCell>
+          </BoardCatalogueCell>
           {onDevice.map((board) => (
-            <CardCell key={board.id}>
+            <BoardCatalogueCell key={board.id}>
               <LocalBoardCard
                 board={board}
                 onOpen={() => openLocal(board.id)}
@@ -87,11 +87,11 @@ export function BoardsHome({
                 }}
                 syncing={pendingId === board.id}
               />
-            </CardCell>
+            </BoardCatalogueCell>
           ))}
-        </Section>
+        </BoardCatalogueSection>
 
-        <Section
+        <BoardCatalogueSection
           title="Synced"
           hint="Backed up, multi-device, shareable"
           footer={
@@ -104,18 +104,18 @@ export function BoardsHome({
         >
           {signedIn ? (
             synced.map((board) => (
-              <CardCell key={board.uid}>
+              <BoardCatalogueCell key={board.uid}>
                 <BoardCard board={board} />
-              </CardCell>
+              </BoardCatalogueCell>
             ))
           ) : (
             // Signed-out: reveal the feature with a calm, ignorable CTA where the
             // boards would be — not a modal/nag. Local-first stays the default.
-            <CardCell>
+            <BoardCatalogueCell>
               <SyncedSignInCta onSignIn={() => void navigate({ to: "/signin" })} />
-            </CardCell>
+            </BoardCatalogueCell>
           )}
-        </Section>
+        </BoardCatalogueSection>
       </div>
     </div>
   )
@@ -123,7 +123,7 @@ export function BoardsHome({
 
 
 /** A titled board group: header + hint + a responsive card grid + optional footer note. */
-function Section({
+export function BoardCatalogueSection({
   title,
   hint,
   footer,
@@ -158,7 +158,7 @@ function Section({
 
 
 /** Centering wrapper matching the existing dashboard card cells. */
-function CardCell({ children }: { children: ReactNode }) {
+export function BoardCatalogueCell({ children }: { children: ReactNode }) {
   return (
     <div className="w-full h-full flex justify-center items-center">{children}</div>
   )

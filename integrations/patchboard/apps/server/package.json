@@ -1,0 +1,39 @@
+{
+  "name": "@patchboard/server",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "tsx src/index.ts",
+    "start": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "lint": "oxlint src"
+  },
+  "dependencies": {
+    "@better-auth/cimd": "1.7.1",
+    "@better-auth/mcp": "1.7.1",
+    "@better-auth/oauth-provider": "1.7.1",
+    "@better-auth/passkey": "1.7.1",
+    "@canvas-harness/core": "0.2.1",
+    "@dagrejs/dagre": "1.1.8",
+    "@modelcontextprotocol/sdk": "1.29.0",
+    "@orama/orama": "3.1.18",
+    "@patchboard/account-domain": "workspace:*",
+    "@patchboard/jazz-schema": "workspace:*",
+    "acorn": "8.18.0",
+    "acorn-jsx": "5.3.2",
+    "better-auth": "1.7.1",
+    "clsx": "2.1.1",
+    "effect": "catalog:",
+    "jazz-tools": "catalog:",
+    "jose": "6.2.10",
+    "tailwind-merge": "3.4.0",
+    "zod": "3.25.76"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.6",
+    "auth": "1.7.1",
+    "oxlint": "catalog:",
+    "tsx": "^4.19.2",
+    "typescript": "catalog:"
+  }
+}

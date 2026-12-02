@@ -1,0 +1,30 @@
+{
+  "type": "link",
+  "version": 1,
+  "properties": {
+    "edgeControlPoint": {
+      "type": "position"
+    }
+  },
+  "style": {
+    "type": "arrow",
+    "angle": 0,
+    "strokeColor": "#312d2b",
+    "strokeWidth": 2,
+    "strokeStyle": "solid",
+    "backgroundColor": "#00000000",
+    "fillStyle": "solid",
+    "roughness": 1,
+    "roundness": 0,
+    "opacity": 100,
+    "groupIds": [],
+    "fontFamily": "handwriting",
+    "fontSize": "M",
+    "textAlign": "center",
+    "textColor": "#000000",
+    "textStyle": "normal",
+    "sourceArrowhead": "none",
+    "targetArrowhead": "arrow-filled",
+    "pathStyle": "bezier"
+  }
+}

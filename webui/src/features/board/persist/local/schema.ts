@@ -36,4 +36,5 @@ export const COLLECTIONS: Record<Collection, CollectionSchema> = {
   // one indexable string — global's null boardId can't ride a compound index (IDB
   // drops null keyPath values), so a computed bucket avoids that trap.
   memories: { keyPath: "id", indexes: { "by-bucket": "bucket" } },
+  jazz_note_outbox: { keyPath: "id", indexes: { "by-account-board": "accountBoard" } },
 }
