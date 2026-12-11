@@ -363,3 +363,43 @@ async def test_create_javascript_uses_node_family_image(monkeypatch):
     params = client.params[0]
     assert params.language == "javascript"
     assert "node:20-slim" in params.image.dockerfile()
+
+
+# === Floo provider ===========================================================
+
+
+@pytest.mark.asyncio
+async def test_execute_code_uses_floo_when_provider_is_floo(monkeypatch):
+    """CODE_INTERPRETER_PROVIDER=floo routes runs to the Floo manager."""
+    monkeypatch.setenv("CODE_INTERPRETER_PROVIDER", "floo")
+    monkeypatch.setenv("FLOO_API_KEY", "configured")
+    manager = FakeSandboxManager(FakeResponse(stdout="4\n", exit_code=0))
+    monkeypatch.setattr(code_module, "FlooSandboxManager", lambda: manager)
+
+    result = await code_module.execute_code("print(2 + 2)", "python")
+
+    assert result.status == "success"
+    assert result.stdout == "4\n"
+    assert manager.create_languages == ["python"]
+
+
+@pytest.mark.asyncio
+async def test_execute_code_reports_missing_floo_env(monkeypatch):
+    """Floo selected without a key reports the missing env var, no sandbox."""
+    monkeypatch.setenv("CODE_INTERPRETER_PROVIDER", "floo")
+    monkeypatch.delenv("FLOO_API_KEY", raising=False)
+    monkeypatch.delenv("FLOO_KEY", raising=False)
+
+    result = await code_module.execute_code("print(1)", "python")
+
+    assert result.status == "error"
+    assert "Floo is not fully configured" in result.stderr
+    assert "FLOO_API_KEY" in result.stderr
+
+
+def test_floo_key_alias_satisfies_floo_env_requirement(monkeypatch):
+    """FLOO_KEY stands in for the SDK's FLOO_API_KEY."""
+    monkeypatch.delenv("FLOO_API_KEY", raising=False)
+    monkeypatch.setenv("FLOO_KEY", "configured")
+    assert code_module._get_missing_floo_env_vars() == []
+    assert code_module._code_interpreter_provider() == "daytona"

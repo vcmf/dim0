@@ -1,4 +1,4 @@
-"""Primitive code execution tool backed by Daytona sandboxes."""
+"""Primitive code execution tool backed by Daytona or Floo sandboxes."""
 
 import asyncio
 import contextlib
@@ -35,6 +35,10 @@ REQUIRED_DAYTONA_ENV_VARS = (
     "DAYTONA_API_URL",
     "DAYTONA_TARGET",
 )
+# The floo-sandbox SDK reads FLOO_API_KEY (FLOO_KEY is accepted as an alias);
+# FLOO_ORG_ID is only needed for a person's key, not an org key.
+REQUIRED_FLOO_ENV_VARS = ("FLOO_API_KEY",)
+CODE_INTERPRETER_PROVIDERS = frozenset({"daytona", "floo"})
 
 # Languages Daytona can actually execute via its built-in code toolboxes
 # (`process.code_run`). These values match Daytona's `CodeLanguage` enum
@@ -181,6 +185,84 @@ class DaytonaSandboxManager:
         await self._client.close()
 
 
+class FlooSandboxManager:
+    """Create and tear down a Floo sandbox for a single code execution.
+
+    Mirrors `DaytonaSandboxManager`'s interface so `execute_code` can swap
+    providers. The floo-sandbox SDK is imported lazily and reads its key from
+    the environment (`FLOO_API_KEY`, or `FLOO_KEY` as an alias), so unlike
+    Daytona there is no per-run BYOK key: Floo runs use the deployment's key.
+    The SDK is synchronous, so every call runs in a worker thread.
+    """
+
+    # Interpreter command per runnable language, run with the source inline.
+    _COMMANDS = {"python": ("python3", "-c"), "javascript": ("node", "-e")}
+
+    def __init__(self):
+        """Initialize the manager, honoring the FLOO_KEY alias for the SDK."""
+        if not os.getenv("FLOO_API_KEY") and os.getenv("FLOO_KEY"):
+            os.environ["FLOO_API_KEY"] = os.environ["FLOO_KEY"]
+        self._language = DEFAULT_LANGUAGE
+
+    def _image(self, sdk, family: str):
+        """Return the Floo image carrying ``family``'s runtime toolchain."""
+        if family == "node":
+            return sdk.Image.from_registry("node:20-slim")
+        return sdk.Image.debian_slim("3.13")
+
+    def _create(self, language: str):
+        """Create the sandbox synchronously (called via ``asyncio.to_thread``)."""
+        import floo_sandbox as sdk
+
+        app = sdk.App.lookup("dim0-code-interpreter", create_if_missing=True)
+        return sdk.Sandbox.create(
+            app=app,
+            image=self._image(sdk, _family_for(language)),
+            timeout=CODE_RUN_TIMEOUT_SECONDS + SANDBOX_CREATE_TIMEOUT_SECONDS,
+            block_network=True,
+        )
+
+    async def create(self, language: str = DEFAULT_LANGUAGE):
+        """Create a network-blocked sandbox configured for ``language``."""
+        self._language = language
+        return await asyncio.to_thread(self._create, language)
+
+    async def destroy(self, sandbox) -> None:
+        """Terminate the sandbox after execution completes."""
+        await asyncio.to_thread(sandbox.terminate)
+
+    def _run(self, sandbox, code: str) -> tuple[str, str]:
+        """Execute ``code`` synchronously and capture stdio."""
+        command = self._COMMANDS.get(self._language, self._COMMANDS[DEFAULT_LANGUAGE])
+        process = sandbox.exec(*command, code, timeout=CODE_RUN_TIMEOUT_SECONDS)
+        stdout = process.stdout.read()
+        stderr = process.stderr.read()
+        if process.wait() != 0 and not stderr:
+            stderr = "Execution failed."
+        return stdout, stderr
+
+    async def run_code(self, sandbox, code: str) -> tuple[str, str]:
+        """Execute code inside the sandbox and capture stdio."""
+        return await asyncio.to_thread(self._run, sandbox, code)
+
+    async def close(self):
+        """Close the Floo client (the SDK holds no client to close)."""
+        return None
+
+
+def _code_interpreter_provider() -> str:
+    """Return the configured sandbox provider (``daytona`` unless opted in)."""
+    provider = os.getenv("CODE_INTERPRETER_PROVIDER", "daytona").strip().lower()
+    return provider if provider in CODE_INTERPRETER_PROVIDERS else "daytona"
+
+
+def _get_missing_floo_env_vars() -> list[str]:
+    """Return the Floo env vars required to enable the tool but currently unset."""
+    if os.getenv("FLOO_API_KEY") or os.getenv("FLOO_KEY"):
+        return []
+    return list(REQUIRED_FLOO_ENV_VARS)
+
+
 def _derive_status(stderr: str, timed_out: bool) -> Literal["success", "error", "timeout"]:
     """Map execution signals into the public tool status."""
     if timed_out:
@@ -208,11 +290,13 @@ async def execute_code(
     language: str = DEFAULT_LANGUAGE,
     api_key: str | None = None,
 ) -> CodeInterpreterOutput:
-    """Run code in an isolated Daytona sandbox and return execution results.
+    """Run code in an isolated sandbox and return execution results.
 
-    ``language`` must be one of ``RUNNABLE_LANGUAGES``; anything else is
-    rejected up front since Daytona has no toolbox to execute it. `api_key` is
-    an optional BYOK Daytona key (used for this run only, never stored).
+    ``language`` must be one of ``RUNNABLE_LANGUAGES``. The provider is
+    Daytona by default, or Floo when ``CODE_INTERPRETER_PROVIDER=floo``.
+    `api_key` is an optional BYOK Daytona key (used for this run only, never
+    stored); a BYOK run always uses Daytona, since that is the key the user
+    supplied, while Floo runs use the deployment's ``FLOO_API_KEY``.
     """
     started_at = time.perf_counter()
 
@@ -224,20 +308,24 @@ async def execute_code(
             duration_ms=int((time.perf_counter() - started_at) * 1000),
         )
 
-    missing_env_vars = _get_missing_daytona_env_vars(has_byok_key=bool(api_key))
+    provider = "daytona" if api_key else _code_interpreter_provider()
+    if provider == "floo":
+        missing_env_vars = _get_missing_floo_env_vars()
+    else:
+        missing_env_vars = _get_missing_daytona_env_vars(has_byok_key=bool(api_key))
 
     if missing_env_vars:
         return CodeInterpreterOutput(
             status="error",
             stdout="",
             stderr=(
-                "Code interpreter is unavailable because Daytona is not fully configured. "
+                f"Code interpreter is unavailable because {provider.capitalize()} is not fully configured. "
                 f"Missing env vars: {', '.join(missing_env_vars)}"
             ),
             duration_ms=int((time.perf_counter() - started_at) * 1000),
         )
 
-    sandbox_manager = DaytonaSandboxManager(api_key=api_key)
+    sandbox_manager = FlooSandboxManager() if provider == "floo" else DaytonaSandboxManager(api_key=api_key)
     sandbox = None
     stdout = ""
     stderr = ""
